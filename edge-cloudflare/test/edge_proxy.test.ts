@@ -7,6 +7,11 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker, { invalidateDefensePolicyCache } from "../src/index";
 import { handleEdgeReverseProxy } from "../src/proxy";
+import {
+  clearPublicFeedCaches,
+  fetchPublicDesktopReleases,
+  fetchPublicThreatIntelSummary,
+} from "../src/public-feeds";
 import { EVONET_SECURITY_SCHEMA, type ActorDefenseSnapshot, type DefensePolicyV1 } from "../src/security/contracts";
 import { computeRequestActorHash } from "../src/security/policy-cache";
 import { verifyTurnstileIfEnabled } from "../src/security/turnstile";
@@ -28,6 +33,7 @@ async function callWorkerFetch(
 afterEach(() => {
   vi.restoreAllMocks();
   invalidateDefensePolicyCache();
+  clearPublicFeedCaches();
 });
 
 describe("EvoNet-Security Standalone Cloudflare Edge Reverse Proxy (Real SQLite AgentDefenseDO)", () => {
@@ -481,11 +487,19 @@ describe("EvoNet-Security Standalone Cloudflare Edge Reverse Proxy (Real SQLite 
     const homeHtml = await homeRes.text();
     expect(homeHtml).toContain("EvoNet-Security");
     expect(homeHtml).toContain("Tải Security cho Desktop");
+    expect(homeHtml).toContain('id="sandbox"');
+    expect(homeHtml).toContain('id="mcp-auditor"');
+    expect(homeHtml).toContain('id="threat-radar"');
+    expect(homeHtml).toContain('id="downloads"');
+    expect(homeHtml).toContain('id="pricing"');
+    expect(homeHtml).toContain("/_evonet_sec/public/threat-intel");
+    expect(homeHtml).toContain("/_evonet_sec/public/releases");
     expect(homeHtml).toContain("/_evonet_sec/health");
     expect(homeHtml).not.toContain("ACTIVE 24/7");
     expect(homeHtml).not.toContain("Turnstile Optional");
     expect(homeHtml).not.toContain("EVONET_SEC_ADMIN_TOKEN");
-    expect(homeHtml).not.toContain("Reset Actor");
+    expect(homeHtml).not.toContain('id="admin-token"');
+    expect(homeHtml).not.toContain('id="btn-reset"');
     expect(homeHtml).not.toContain(String(env.EVONET_SEC_ADMIN_TOKEN));
     expect(homeHtml).not.toContain("upstream.evonet.test");
 
@@ -528,5 +542,96 @@ describe("EvoNet-Security Standalone Cloudflare Edge Reverse Proxy (Real SQLite 
     expect(upstreamFetcher).toHaveBeenCalledTimes(1);
     const proxiedBody = await proxiedHome.json<{ upstream_home: boolean }>();
     expect(proxiedBody.upstream_home).toBe(true);
+  });
+
+  it("7. Public Threat Intel & GitHub Releases edge aggregators return structured cached summaries and fail-safe fallbacks", async () => {
+    const mockPortalFetch: typeof fetch = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          schema: EVONET_SECURITY_SCHEMA,
+          scheme: "pqc-hybrid-v4",
+          kid: "k-portal-2026",
+          algorithms: ["Ed25519", "ML-DSA-65"],
+          payload: {
+            source_mode: "cloudflare_radar_live",
+            snapshot_id: "ti-edge-test-001",
+            generated_at_utc: "2026-12-28T10:00:00Z",
+            expires_at_utc: "2026-12-29T10:00:00Z",
+            radar_cves: [
+              {
+                cve_id: "CVE-2024-21626",
+                description: "runc escape",
+                cvss: 8.6,
+                epss: 0.892,
+                kev: true,
+                cwe: ["CWE-668"],
+                affected_products: ["runc"],
+              },
+            ],
+            l7_attack_trends: {
+              top_mitigation_product: "WAF",
+              mitigation_product_shares: { WAF: 60.5, DDoS: 39.5 },
+            },
+            ai_bot_trends: {
+              top_user_agents: { GPTBot: 41.2, ClaudeBot: 29.8 },
+            },
+          },
+          signature: { ed25519_sig: "ab".repeat(64), mldsa65_sig: "AAAA" },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+
+    const ti = await fetchPublicThreatIntelSummary("https://portal.test/latest.json", mockPortalFetch, true);
+    expect(ti.ok).toBe(true);
+    expect(ti.pqc_signed).toBe(true);
+    expect(ti.source_mode).toBe("cloudflare_radar_live");
+    expect(ti.kev_count).toBe(1);
+    expect(ti.radar_cves[0].cve_id).toBe("CVE-2024-21626");
+    expect(ti.l7_shares.WAF).toBe(60.5);
+    expect(ti.ai_bot_top_agents.GPTBot).toBe(41.2);
+
+    // Cached second call does not re-fetch upstream
+    await fetchPublicThreatIntelSummary("https://portal.test/latest.json", mockPortalFetch, false);
+    expect(mockPortalFetch).toHaveBeenCalledTimes(1);
+
+    // Fallback on upstream error stays 200 ok with safe baseline CVEs
+    const failingFetch: typeof fetch = vi.fn(async () => new Response("error", { status: 503 }));
+    const fallbackTi = await fetchPublicThreatIntelSummary("https://portal.test/latest.json", failingFetch, true);
+    expect(fallbackTi.ok).toBe(true);
+    expect(fallbackTi.source_mode).toBe("edge_fallback");
+    expect(fallbackTi.radar_cves.length).toBeGreaterThanOrEqual(2);
+
+    // GitHub releases aggregator classifies Windows/macOS/Linux installers & checksums
+    const mockGhFetch: typeof fetch = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          tag_name: "desktop-v0.1.0",
+          name: "EvoNet Security Desktop v0.1.0",
+          published_at: "2026-12-28T12:00:00Z",
+          html_url: "https://github.com/phonghhd/EvoNet-Security/releases/tag/desktop-v0.1.0",
+          assets: [
+            { name: "EvoNet_Security_0.1.0_x64.msi", size: 8400000, browser_download_url: "https://github.com/phonghhd/EvoNet-Security/releases/download/desktop-v0.1.0/win.msi" },
+            { name: "EvoNet_Security_0.1.0_aarch64.dmg", size: 9100000, browser_download_url: "https://github.com/phonghhd/EvoNet-Security/releases/download/desktop-v0.1.0/mac.dmg" },
+            { name: "EvoNet_Security_0.1.0_amd64.deb", size: 4582490, browser_download_url: "https://github.com/phonghhd/EvoNet-Security/releases/download/desktop-v0.1.0/linux.deb" },
+            { name: "SHA256SUMS.txt", size: 512, browser_download_url: "https://github.com/phonghhd/EvoNet-Security/releases/download/desktop-v0.1.0/SHA256SUMS.txt" },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+
+    const rel = await fetchPublicDesktopReleases("https://api.github.com/repos/test/releases/latest", mockGhFetch, true);
+    expect(rel.ok).toBe(true);
+    expect(rel.has_release).toBe(true);
+    expect(rel.tag_name).toBe("desktop-v0.1.0");
+    expect(rel.assets.map((a) => a.platform)).toEqual(["windows", "macos", "linux_deb", "checksums"]);
+
+    // 404 before first release returns clean has_release=false
+    const notFoundGh: typeof fetch = vi.fn(async () => new Response("not found", { status: 404 }));
+    const emptyRel = await fetchPublicDesktopReleases("https://api.github.com/repos/test/releases/latest", notFoundGh, true);
+    expect(emptyRel.ok).toBe(true);
+    expect(emptyRel.has_release).toBe(false);
+    expect(emptyRel.assets).toEqual([]);
   });
 });

@@ -46,6 +46,12 @@ import {
   renderSecurityAdminConsoleResponse,
   renderSecurityEdgeHubResponse,
 } from "./security-ui";
+import {
+  DEFAULT_GITHUB_RELEASES_API_URL,
+  DEFAULT_PORTAL_THREAT_INTEL_URL,
+  fetchPublicDesktopReleases,
+  fetchPublicThreatIntelSummary,
+} from "./public-feeds";
 
 function isEdgeUiHomeEnabled(env: Env): boolean {
   const raw = String(env.EDGE_UI_HOME ?? "true").trim().toLowerCase();
@@ -223,6 +229,26 @@ async function handleControlPlane(
       defense_enabled: defenseEnabled,
       upstream_configured: upstreamConfigured,
     });
+  }
+
+  if (path === "/_evonet_sec/public/threat-intel" && method === "GET") {
+    const refresh = url.searchParams.get("refresh") === "1";
+    const summary = await fetchPublicThreatIntelSummary(
+      DEFAULT_PORTAL_THREAT_INTEL_URL,
+      fetch,
+      refresh
+    );
+    return jsonResponse(summary as unknown as Record<string, unknown>, 200);
+  }
+
+  if (path === "/_evonet_sec/public/releases" && method === "GET") {
+    const refresh = url.searchParams.get("refresh") === "1";
+    const summary = await fetchPublicDesktopReleases(
+      DEFAULT_GITHUB_RELEASES_API_URL,
+      fetch,
+      refresh
+    );
+    return jsonResponse(summary as unknown as Record<string, unknown>, 200);
   }
 
   if (
