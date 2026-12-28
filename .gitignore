@@ -1,0 +1,36 @@
+# Python / Virtual Environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Packaging / Build artifacts
+dist/
+build/
+*.egg-info/
+*.egg
+
+# Node / Cloudflare Workers Edge (S2-Wave 2+)
+node_modules/
+.wrangler/
+.dev.vars
+
+# Desktop Tauri v2 + Preact Build / Dependencies (keep Cargo.lock & package-lock.json tracked)
+desktop/node_modules/
+desktop/dist/
+desktop/target/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+
+# Secrets, Keys, Licenses & Local Env
+*.key
+*.pem
+.env
+.env.*
+*.log

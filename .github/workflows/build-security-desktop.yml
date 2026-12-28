@@ -1,0 +1,524 @@
+name: Build, Verify & Release EvoNet Security Desktop (< 15MB Gate)
+
+on:
+  push:
+    tags:
+      - "desktop-v*"
+      - "v*"
+  pull_request:
+    paths:
+      - "desktop/**"
+      - ".github/workflows/build-security-desktop.yml"
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish GitHub Release with installers, SHA256SUMS & CycloneDX 1.5 SBOM"
+        required: false
+        default: false
+        type: boolean
+      release_tag:
+        description: "Optional release tag (e.g. desktop-v0.1.0). Defaults to desktop-v<version> from desktop/src-tauri/tauri.conf.json when publish_release=true"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  desktop-core-and-ui-tests:
+    name: Rust Core/Tauri Clippy & Tests, Preact UI (< 500 KB) & CycloneDX SBOM
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      release_tag: ${{ steps.resolve_tag.outputs.release_tag }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - name: Checkout EvoNet-Security Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust stable toolchain (with clippy)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Resolve release tag dynamically (no hardcoded version)
+        id: resolve_tag
+        env:
+          GH_REF: ${{ github.ref }}
+          GH_REF_NAME: ${{ github.ref_name }}
+          INPUT_PUBLISH: ${{ inputs.publish_release == true }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          TAG=""
+          if [[ "${GH_REF}" == refs/tags/* ]]; then
+            TAG="${GH_REF_NAME}"
+          elif [ "${INPUT_PUBLISH}" = "true" ]; then
+            if [ -n "${INPUT_TAG}" ]; then
+              TAG="${INPUT_TAG}"
+            else
+              VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
+              if [ -z "${VER}" ]; then
+                echo "ERROR: Could not read version from desktop/src-tauri/tauri.conf.json"
+                exit 1
+              fi
+              TAG="desktop-v${VER}"
+            fi
+          fi
+          if [ -n "${TAG}" ]; then
+            if ! [[ "${TAG}" =~ ^(desktop-)?v[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$ ]]; then
+              echo "ERROR: Invalid release tag format: ${TAG}"
+              exit 1
+            fi
+          fi
+          echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release_tag='${TAG}'"
+
+      - name: Install Linux Tauri v2 system libraries for src-tauri verification
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Run Rust Clippy (-D warnings) & Workspace + Tauri Unit Tests
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Typecheck, Test & Build Preact Zero-CDN UI & Enforce < 500 KB Raw Budget
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+          TOTAL_BYTES=$(find dist/assets -type f \( -name "*.js" -o -name "*.css" \) -exec stat -c%s {} + | awk '{s+=$1} END {print s+0}')
+          echo "Frontend raw JS+CSS assets: ${TOTAL_BYTES} bytes"
+          if [ "${TOTAL_BYTES}" -le 0 ]; then
+            echo "ERROR: No built JS/CSS assets found under desktop/dist/assets"
+            exit 1
+          fi
+          if [ "${TOTAL_BYTES}" -gt 512000 ]; then
+            echo "ERROR: Frontend bundle exceeded 500 KB (512000 bytes) raw budget: ${TOTAL_BYTES} bytes"
+            exit 1
+          fi
+
+      - name: Generate Deterministic CycloneDX 1.5 SBOM (sbom-security-desktop.cdx.json)
+        run: |
+          python3 - <<'PYEOF'
+          import base64
+          import datetime
+          import json
+          import pathlib
+          import re
+          import tomllib
+          import urllib.parse
+          import uuid
+
+          HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+          pkg_json = json.loads(pathlib.Path("package.json").read_text(encoding="utf-8"))
+          components = {}
+
+          def add_component(comp):
+              purl = comp["purl"]
+              existing = components.get(purl)
+              if existing is None:
+                  components[purl] = comp
+                  return
+              if existing.get("scope") == "optional" and comp.get("scope") == "required":
+                  merged = dict(comp)
+                  if "hashes" not in merged and "hashes" in existing:
+                      merged["hashes"] = existing["hashes"]
+                  components[purl] = merged
+              elif "hashes" not in existing and "hashes" in comp:
+                  existing["hashes"] = comp["hashes"]
+
+          for cargo_rel in ("Cargo.lock", "src-tauri/Cargo.lock"):
+              cargo_lock = pathlib.Path(cargo_rel)
+              if not cargo_lock.is_file():
+                  continue
+              lock = tomllib.loads(cargo_lock.read_text(encoding="utf-8"))
+              for pkg in lock.get("package", []):
+                  if not isinstance(pkg, dict):
+                      continue
+                  name = str(pkg.get("name") or "").strip()
+                  ver = str(pkg.get("version") or "").strip()
+                  source = str(pkg.get("source") or "").strip()
+                  if not name or not ver or not source:
+                      continue
+                  purl = f"pkg:cargo/{urllib.parse.quote(name, safe='')}@{urllib.parse.quote(ver, safe='')}"
+                  comp = {
+                      "type": "library",
+                      "bom-ref": purl,
+                      "name": name,
+                      "version": ver,
+                      "scope": "required",
+                      "purl": purl,
+                      "properties": [
+                          {"name": "evonet:ecosystem", "value": "cargo"},
+                          {"name": "evonet:manifest", "value": cargo_rel},
+                      ],
+                  }
+                  checksum = str(pkg.get("checksum") or "").strip()
+                  if HEX64_RE.match(checksum):
+                      comp["hashes"] = [{"alg": "SHA-256", "content": checksum.lower()}]
+                  add_component(comp)
+
+          npm_lock = pathlib.Path("package-lock.json")
+          if npm_lock.is_file():
+              nlock = json.loads(npm_lock.read_text(encoding="utf-8"))
+              for path_key, meta in (nlock.get("packages") or {}).items():
+                  if not path_key or not isinstance(meta, dict) or meta.get("link") is True:
+                      continue
+                  ver = str(meta.get("version") or "").strip()
+                  name = str(meta.get("name") or path_key.rsplit("node_modules/", 1)[-1]).strip()
+                  if not name or not ver:
+                      continue
+                  if name.startswith("@") and "/" in name:
+                      scope, pkg_name = name[1:].split("/", 1)
+                      purl = (
+                          f"pkg:npm/%40{urllib.parse.quote(scope, safe='')}/"
+                          f"{urllib.parse.quote(pkg_name, safe='')}@{urllib.parse.quote(ver, safe='')}"
+                      )
+                  else:
+                      purl = f"pkg:npm/{urllib.parse.quote(name, safe='')}@{urllib.parse.quote(ver, safe='')}"
+                  is_opt = bool(meta.get("dev") or meta.get("optional") or meta.get("devOptional"))
+                  comp = {
+                      "type": "library",
+                      "bom-ref": purl,
+                      "name": name,
+                      "version": ver,
+                      "scope": "optional" if is_opt else "required",
+                      "purl": purl,
+                      "properties": [
+                          {"name": "evonet:ecosystem", "value": "npm"},
+                          {"name": "evonet:manifest", "value": "package-lock.json"},
+                      ],
+                  }
+                  integrity = str(meta.get("integrity") or "").strip()
+                  if "-" in integrity:
+                      alg_raw, b64_digest = integrity.split("-", 1)
+                      alg_map = {"sha512": "SHA-512", "sha256": "SHA-256", "sha384": "SHA-384"}
+                      cdx_alg = alg_map.get(alg_raw.lower())
+                      if cdx_alg and b64_digest:
+                          try:
+                              comp["hashes"] = [{"alg": cdx_alg, "content": base64.b64decode(b64_digest, validate=True).hex()}]
+                          except Exception:
+                              pass
+                  add_component(comp)
+
+          ordered = [components[k] for k in sorted(components)]
+          assert ordered, "Refusing to write empty CycloneDX 1.5 SBOM for evonet-security-desktop"
+          assert any(c["purl"].startswith("pkg:cargo/") for c in ordered), "Missing Cargo crates in desktop SBOM"
+          assert any(c["purl"].startswith("pkg:npm/") for c in ordered), "Missing npm packages in desktop SBOM"
+
+          app_name = str(pkg_json.get("name") or "evonet-security-desktop").strip()
+          app_ver = str(pkg_json.get("version") or "0.1.0").strip()
+          app_purl = f"pkg:cargo/{urllib.parse.quote(app_name, safe='')}@{urllib.parse.quote(app_ver, safe='')}"
+          fingerprint = f"{app_purl}|" + ",".join(c["purl"] for c in ordered)
+          bom = {
+              "bomFormat": "CycloneDX",
+              "specVersion": "1.5",
+              "serialNumber": f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, fingerprint)}",
+              "version": 1,
+              "metadata": {
+                  "timestamp": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                  "component": {
+                      "type": "application",
+                      "bom-ref": app_purl,
+                      "name": app_name,
+                      "version": app_ver,
+                      "purl": app_purl,
+                  },
+              },
+              "components": ordered,
+          }
+          out = pathlib.Path("sbom-security-desktop.cdx.json")
+          out.write_text(json.dumps(bom, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          print(f"SBOM_SECURITY_DESKTOP_OK: {len(ordered)} components written to {out}")
+          PYEOF
+
+      - name: Upload Security Desktop CycloneDX 1.5 SBOM Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-security-desktop-cyclonedx
+          path: desktop/sbom-security-desktop.cdx.json
+
+  build-installers:
+    name: Cross-Platform Tauri v2 Release (${{ matrix.platform }} / ${{ matrix.target_label }})
+    needs: [desktop-core-and-ui-tests]
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+            target_label: linux-x86_64
+            rust_target: ""
+            bundle_args: "--bundles deb,appimage"
+          - platform: macos-latest
+            target_label: darwin-aarch64
+            rust_target: "aarch64-apple-darwin"
+            bundle_args: "--target aarch64-apple-darwin"
+          - platform: windows-latest
+            target_label: windows-x86_64
+            rust_target: "x86_64-pc-windows-msvc"
+            bundle_args: "--target x86_64-pc-windows-msvc"
+    runs-on: ${{ matrix.platform }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - name: Checkout EvoNet-Security Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust stable toolchain (with clippy & target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: ${{ matrix.rust_target }}
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Run Rust Clippy (-D warnings) & Core Tests on macOS / Windows
+        if: matrix.platform != 'ubuntu-22.04'
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+
+      - name: Install Linux Tauri v2 system libraries
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Resolve signed vs unsigned Tauri updater configuration
+        id: sign_cfg
+        shell: bash
+        env:
+          HAS_TAURI_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          if [ "${HAS_TAURI_KEY}" = "true" ]; then
+            echo "has_tauri_key=true" >> "$GITHUB_OUTPUT"
+            echo "extra_args=--config src-tauri/tauri.updater.conf.json" >> "$GITHUB_OUTPUT"
+            echo "[*] Tauri Auto-Updater signing ENABLED (src-tauri/tauri.updater.conf.json)"
+          else
+            echo "has_tauri_key=false" >> "$GITHUB_OUTPUT"
+            echo "extra_args=" >> "$GITHUB_OUTPUT"
+            echo "[*] TAURI_SIGNING_PRIVATE_KEY not configured — building unsigned verification installer"
+          fi
+
+      - name: Import Optional Windows Authenticode Certificate
+        id: win_sign
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrEmpty($env:WINDOWS_CERTIFICATE)) {
+            echo "win_sign_arg=" >> $env:GITHUB_OUTPUT
+            Write-Host "[*] WINDOWS_CERTIFICATE not configured — skipping optional Windows Authenticode signing"
+            exit 0
+          }
+          $certPath = "$env:RUNNER_TEMP\evonet-security-codesign.pfx"
+          [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $pwd = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText
+          $cert = Import-PfxCertificate -FilePath $certPath -CertStoreLocation Cert:\CurrentUser\My -Password $pwd
+          $winConf = "$env:RUNNER_TEMP\tauri.win-sign.conf.json"
+          @{ bundle = @{ windows = @{ certificateThumbprint = $cert.Thumbprint; digestAlgorithm = "sha256"; timestampUrl = "http://timestamp.digicert.com" } } } | ConvertTo-Json -Depth 4 | Set-Content -Path $winConf -Encoding UTF8
+          echo "win_sign_arg=--config $winConf" >> $env:GITHUB_OUTPUT
+          Write-Host "[*] Imported Windows Authenticode certificate thumbprint: $($cert.Thumbprint)"
+
+      - name: Configure Optional macOS Apple Signing Environment
+        if: matrix.platform == 'macos-latest'
+        shell: bash
+        env:
+          _APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE }}
+          _APPLE_CERT_PWD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          _APPLE_SIGN_ID: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          _APPLE_ID: ${{ secrets.APPLE_ID }}
+          _APPLE_PWD: ${{ secrets.APPLE_PASSWORD }}
+          _APPLE_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "${_APPLE_CERT}" ]; then
+            {
+              echo "APPLE_CERTIFICATE<<EOF_APPLE_CERT"
+              printf '%s\n' "${_APPLE_CERT}"
+              echo "EOF_APPLE_CERT"
+              echo "APPLE_CERTIFICATE_PASSWORD=${_APPLE_CERT_PWD}"
+              echo "APPLE_SIGNING_IDENTITY=${_APPLE_SIGN_ID}"
+              echo "APPLE_ID=${_APPLE_ID}"
+              echo "APPLE_PASSWORD=${_APPLE_PWD}"
+              echo "APPLE_TEAM_ID=${_APPLE_TEAM}"
+            } >> "$GITHUB_ENV"
+            echo "[*] macOS Apple Developer signing & notarization ENABLED"
+          else
+            echo "[*] APPLE_CERTIFICATE not configured — building ad-hoc signed macOS .dmg"
+          fi
+
+      - name: Build Tauri v2 Native Release Bundle
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          npx tauri build ${{ matrix.bundle_args }} ${{ steps.sign_cfg.outputs.extra_args }} ${{ steps.win_sign.outputs.win_sign_arg }}
+
+      - name: Enforce Strict < 15 MB Native Binary & Installer Gate & Compute SHA-256 Checksums
+        shell: bash
+        run: |
+          MAX_NATIVE_BYTES=$((15 * 1024 * 1024))
+          MAX_APPIMAGE_BYTES=$((90 * 1024 * 1024))
+          mkdir -p release-artifacts release-checksums
+          OUT_SUM="release-checksums/SHA256SUMS-${{ matrix.target_label }}.txt"
+          : > "${OUT_SUM}"
+
+          # 1. Verify the compiled Rust release binary itself is strictly < 15 MB
+          BIN_FOUND=0
+          while IFS= read -r -d '' bin_path; do
+            BIN_FOUND=1
+            BSIZE=$(stat -c%s "$bin_path" 2>/dev/null || stat -f%z "$bin_path")
+            BMB=$(LC_ALL=C awk "BEGIN {printf \"%.2f\", $BSIZE/1048576}")
+            echo "Release binary: $(basename "$bin_path") -> ${BMB} MB (${BSIZE} bytes)"
+            if [ "$BSIZE" -gt "$MAX_NATIVE_BYTES" ]; then
+              echo "ERROR: Compiled release binary exceeds 15 MB budget (${BMB} MB > 15.00 MB)"
+              exit 1
+            fi
+          done < <(find src-tauri/target -maxdepth 3 -path "*/release/*" ! -path "*/bundle/*" ! -path "*/deps/*" -type f \( -name "evonet-security-desktop" -o -name "evonet-security-desktop.exe" \) -print0)
+          if [ "$BIN_FOUND" -eq 0 ]; then
+            echo "ERROR: Compiled release binary evonet-security-desktop not found under src-tauri/target"
+            exit 1
+          fi
+
+          # 2. Enforce < 15 MB on native installers (.deb/.msi/.exe/.dmg/.rpm) and < 90 MB on self-contained AppImage
+          FOUND=0
+          while IFS= read -r -d '' f; do
+            FOUND=1
+            SIZE=$(stat -c%s "$f" 2>/dev/null || stat -f%z "$f")
+            MB=$(LC_ALL=C awk "BEGIN {printf \"%.2f\", $SIZE/1048576}")
+            FNAME="$(basename "$f")"
+            HASH=$(sha256sum "$f" 2>/dev/null | awk '{print $1}' || shasum -a 256 "$f" | awk '{print $1}')
+            echo "${HASH}  ${FNAME}" >> "${OUT_SUM}"
+            cp -f "$f" "release-artifacts/${FNAME}"
+            echo "Artifact: ${FNAME} -> ${MB} MB (${SIZE} bytes, sha256=${HASH:0:12}...)"
+            if [[ "$FNAME" == *.msi || "$FNAME" == *.exe || "$FNAME" == *.dmg || "$FNAME" == *.deb || "$FNAME" == *.rpm ]]; then
+              if [ "$SIZE" -gt "$MAX_NATIVE_BYTES" ]; then
+                echo "ERROR: Native installer exceeds 15 MB budget (${MB} MB > 15.00 MB)"
+                exit 1
+              fi
+            elif [[ "$FNAME" == *.AppImage ]]; then
+              # Self-contained AppImage embeds GTK3 + WebKitGTK runtime alongside the compact < 15 MB EvoNet Security binary
+              if [ "$SIZE" -gt "$MAX_APPIMAGE_BYTES" ]; then
+                echo "ERROR: AppImage bundle exceeds 90 MB ceiling (${MB} MB > 90.00 MB)"
+                exit 1
+              fi
+            fi
+          done < <(find src-tauri/target -path "*/release/bundle/*" -type f \( -name "*.msi" -o -name "*.exe" -o -name "*.dmg" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" -o -name "*.tar.gz" -o -name "*.sig" -o -name "*.nsis.zip" -o -name "*.msi.zip" \) ! -name "control.tar.gz" ! -name "data.tar.gz" -print0)
+          if [ "$FOUND" -eq 0 ]; then
+            echo "ERROR: No installer artifact found under src-tauri/target/*/release/bundle/"
+            exit 1
+          fi
+          sort -u "${OUT_SUM}" -o "${OUT_SUM}"
+          cat "${OUT_SUM}"
+
+      - name: Upload Platform Installer Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.target_label }}
+          path: desktop/release-artifacts/*
+
+      - name: Upload Platform SHA256SUMS Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: checksums-${{ matrix.target_label }}
+          path: desktop/release-checksums/SHA256SUMS-*.txt
+
+  publish-release:
+    name: Publish Signed GitHub Release (Installers, SHA256SUMS & CycloneDX SBOM)
+    needs: [desktop-core-and-ui-tests, build-installers]
+    if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/') || inputs.publish_release == true)
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download All Platform Installer Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          path: release-dist/installers
+          merge-multiple: true
+
+      - name: Download All Platform Checksums
+        uses: actions/download-artifact@v4
+        with:
+          pattern: checksums-*
+          path: release-dist/checksums
+          merge-multiple: true
+
+      - name: Download Security Desktop CycloneDX 1.5 SBOM Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: sbom-security-desktop-cyclonedx
+          path: release-dist/sbom
+
+      - name: Merge SHA256SUMS.txt & Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG_NAME: ${{ needs.desktop-core-and-ui-tests.outputs.release_tag }}
+        run: |
+          if [ -z "${TAG_NAME}" ]; then
+            echo "ERROR: release_tag output is empty — cannot publish release"
+            exit 1
+          fi
+          test -s release-dist/sbom/sbom-security-desktop.cdx.json
+          sort -u release-dist/checksums/SHA256SUMS-*.txt > release-dist/SHA256SUMS.txt
+          cat release-dist/SHA256SUMS.txt
+
+          cat <<EOF > release-dist/RELEASE_NOTES.md
+          ## EvoNet Security Desktop (${TAG_NAME}) — Cross-Platform AI/MCP Firewall & Cyber Defense Center (< 15 MB)
+
+          - **24/7 Local AI/MCP Loopback Firewall**: Inspects OpenAI/Anthropic/MCP JSON-RPC traffic, enforces Decree 13 DLP & Prompt Injection Shield with zero raw PII/secret retention.
+          - **Cross-Platform MCP Auditor & Project Scanner**: Audits Claude Desktop, Cursor, VS Code & Windsurf MCP configs; runs Secret + CycloneDX 1.5 SBOM + CISA KEV correlation.
+          - **Purple-Team Auditor & Cloudflare Edge SOC**: Runs authorized adversarial checks and monitors Cloudflare Edge Shield telemetry via OS Keychain credentials.
+          - **Supply-Chain Verified**: Deterministic CycloneDX 1.5 SBOM (\`sbom-security-desktop.cdx.json\`) and \`SHA256SUMS.txt\` attached.
+          EOF
+
+          shopt -s nullglob
+          INSTALLERS=(release-dist/installers/*)
+          if [ "${#INSTALLERS[@]}" -eq 0 ]; then
+            echo "ERROR: No downloaded installer artifacts found under release-dist/installers/"
+            exit 1
+          fi
+          ASSETS=("${INSTALLERS[@]}" release-dist/SHA256SUMS.txt release-dist/sbom/sbom-security-desktop.cdx.json)
+          if gh release view "${TAG_NAME}" --repo "${GH_REPO}" >/dev/null 2>&1; then
+            gh release upload "${TAG_NAME}" "${ASSETS[@]}" --repo "${GH_REPO}" --clobber
+            gh release edit "${TAG_NAME}" --repo "${GH_REPO}" --draft=false
+          else
+            gh release create "${TAG_NAME}" "${ASSETS[@]}" \
+              --repo "${GH_REPO}" \
+              --title "EvoNet Security Desktop ${TAG_NAME}" \
+              --notes-file release-dist/RELEASE_NOTES.md
+          fi
+          echo "[*] Published EvoNet Security Desktop release ${TAG_NAME} with installers, SHA256SUMS.txt & CycloneDX 1.5 SBOM"

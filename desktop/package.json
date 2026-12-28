@@ -1,0 +1,31 @@
+{
+  "name": "evonet-security-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "EvoNet Security Desktop — Zero-CDN Preact + TypeScript + Tauri v2 AI Endpoint Firewall & Cyber Defense Center",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "node scripts/run-tests.mjs",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
+    "tauri:build:signed": "tauri build --config src-tauri/tauri.updater.conf.json"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.2.0",
+    "@tauri-apps/plugin-clipboard-manager": "^2.2.0",
+    "@tauri-apps/plugin-dialog": "^2.2.0",
+    "@tauri-apps/plugin-opener": "^2.2.0",
+    "preact": "^10.25.4"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.6",
+    "@tauri-apps/cli": "^2.2.7",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0"
+  }
+}

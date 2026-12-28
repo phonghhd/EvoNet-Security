@@ -1,0 +1,455 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://evonetai.cloud/schemas/evonet-security-v1.schema.json",
+  "title": "EvoNet-Security v1 Canonical Contract Schema",
+  "description": "Decree 13 / GDPR safe canonical schemas for EvoNet-Security v1 telemetry, defense policy, threat intelligence snapshots, purple-team reports, and unified 1-license security entitlements.",
+  "oneOf": [
+    { "$ref": "#/$defs/SecurityEventV1" },
+    { "$ref": "#/$defs/DefensePolicyV1" },
+    { "$ref": "#/$defs/ThreatIntelSnapshotV1" },
+    { "$ref": "#/$defs/PurpleReportV1" },
+    { "$ref": "#/$defs/SecurityEntitlementV1" }
+  ],
+  "$defs": {
+    "DefenseAction": {
+      "type": "string",
+      "enum": ["allow", "challenge", "tarpit", "block"]
+    },
+    "Edition": {
+      "type": "string",
+      "enum": ["community", "pro", "enterprise"]
+    },
+    "ActorHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9_-]{8,128}$",
+      "description": "Salted SHA-256 actor identifier; strictly excludes raw IP addresses or PII."
+    },
+    "SecurityEventV1": {
+      "type": "object",
+      "description": "Decree 13 / GDPR safe security event record emitted by edge, studio, or sidecar planes.",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "event_id",
+        "ts_utc",
+        "source",
+        "actor_hash",
+        "category",
+        "risk_delta",
+        "total_risk",
+        "action",
+        "path_pattern",
+        "evidence_digest"
+      ],
+      "properties": {
+        "schema": {
+          "const": "evonet-security/v1"
+        },
+        "event_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "ts_utc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "cloudflare_edge",
+            "studio_onprem",
+            "sidecar_proxy",
+            "purple_team",
+            "threat_intel"
+          ]
+        },
+        "actor_hash": {
+          "$ref": "#/$defs/ActorHash"
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "canary_hit",
+            "recon_burst",
+            "scanner_probe",
+            "turnstile_fail",
+            "auth_abuse",
+            "policy_block",
+            "rag_injection",
+            "mcp_block"
+          ]
+        },
+        "risk_delta": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "total_risk": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "action": {
+          "$ref": "#/$defs/DefenseAction"
+        },
+        "path_pattern": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "pattern": "^/"
+        },
+        "evidence_digest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{0,64}$"
+        }
+      }
+    },
+    "DefensePolicyV1": {
+      "type": "object",
+      "description": "Normalized progressive anti-agent defense policy shared bit-for-bit across Portal Edge, vietnamese-ai, Studio, and Sidecar Proxy.",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "enabled",
+        "challenge_threshold",
+        "tarpit_threshold",
+        "block_threshold",
+        "window_seconds",
+        "decay_half_life_seconds",
+        "recon_distinct_4xx_threshold",
+        "tarpit_max_delay_ms",
+        "canary_paths",
+        "blocked_actor_hashes",
+        "rag_injection_action",
+        "mcp_max_calls_per_session"
+      ],
+      "properties": {
+        "schema": {
+          "const": "evonet-security/v1"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "challenge_threshold": {
+          "type": "number",
+          "minimum": 5,
+          "maximum": 500
+        },
+        "tarpit_threshold": {
+          "type": "number",
+          "minimum": 6,
+          "maximum": 1000
+        },
+        "block_threshold": {
+          "type": "number",
+          "minimum": 7,
+          "maximum": 2000
+        },
+        "window_seconds": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 86400
+        },
+        "decay_half_life_seconds": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 86400
+        },
+        "recon_distinct_4xx_threshold": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 100
+        },
+        "tarpit_max_delay_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2500
+        },
+        "canary_paths": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 256,
+            "pattern": "^/"
+          }
+        },
+        "blocked_actor_hashes": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "$ref": "#/$defs/ActorHash"
+          }
+        },
+        "rag_injection_action": {
+          "type": "string",
+          "enum": ["sanitize", "block"]
+        },
+        "mcp_max_calls_per_session": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "turnstile_protected_routes": {
+          "type": "object",
+          "maxProperties": 64,
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,32}$"
+          }
+        }
+      }
+    },
+    "ThreatIntelSnapshotV1": {
+      "type": "object",
+      "description": "Signed or verifiable threat intelligence snapshot aggregating KEV, OSV, and Radar defense signals.",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "snapshot_id",
+        "generated_at_utc",
+        "sources",
+        "indicators",
+        "advisories"
+      ],
+      "properties": {
+        "schema": {
+          "const": "evonet-security/v1"
+        },
+        "snapshot_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "generated_at_utc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "indicators": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "blocked_actor_hashes": {
+              "type": "array",
+              "maxItems": 2000,
+              "items": {
+                "$ref": "#/$defs/ActorHash"
+              }
+            },
+            "canary_paths": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "string",
+                "pattern": "^/"
+              }
+            },
+            "scanner_signatures": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            }
+          }
+        },
+        "advisories": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "source", "severity"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "source": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "severity": {
+                "type": "string",
+                "enum": ["low", "medium", "high", "critical"]
+              },
+              "package": { "type": "string", "maxLength": 128 },
+              "summary": { "type": "string", "maxLength": 512 },
+              "kev_due_date": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "signature": {
+          "type": ["object", "null"],
+          "properties": {
+            "scheme": {
+              "type": "string",
+              "enum": ["pqc-hybrid-v4", "ed25519-v3"]
+            },
+            "digest_sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        }
+      }
+    },
+    "PurpleReportV1": {
+      "type": "object",
+      "description": "Automated purple-team adversarial validation report proving defense controls under simulated attacks.",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "report_id",
+        "generated_at_utc",
+        "target",
+        "edition",
+        "total_scenarios",
+        "passed_scenarios",
+        "failed_scenarios",
+        "pass_rate",
+        "scenarios"
+      ],
+      "properties": {
+        "schema": {
+          "const": "evonet-security/v1"
+        },
+        "report_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "generated_at_utc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "edition": {
+          "$ref": "#/$defs/Edition"
+        },
+        "total_scenarios": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "passed_scenarios": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed_scenarios": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pass_rate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "scenarios": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "scenario_id",
+              "category",
+              "passed",
+              "status_code",
+              "defense_action",
+              "latency_ms"
+            ],
+            "properties": {
+              "scenario_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+              "category": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "passed": { "type": "boolean" },
+              "status_code": { "type": "integer", "minimum": 0, "maximum": 599 },
+              "defense_action": { "$ref": "#/$defs/DefenseAction" },
+              "latency_ms": { "type": "number", "minimum": 0 },
+              "notes": { "type": "string", "maxLength": 512 }
+            }
+          }
+        }
+      }
+    },
+    "SecurityEntitlementV1": {
+      "type": "object",
+      "description": "Resolved Verify-Only Open-Core security entitlement state derived from a single unified EvoNet license.key.",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "edition",
+        "license_valid",
+        "license_id",
+        "company_name",
+        "tier",
+        "signature_scheme",
+        "expires_at",
+        "features",
+        "security_shield_pro",
+        "security_threat_intel",
+        "security_edge_cf",
+        "security_purple_team_full",
+        "ha_redis_sync",
+        "verification_error"
+      ],
+      "properties": {
+        "schema": {
+          "const": "evonet-security/v1"
+        },
+        "edition": {
+          "$ref": "#/$defs/Edition"
+        },
+        "license_valid": {
+          "type": "boolean"
+        },
+        "license_id": {
+          "type": ["string", "null"]
+        },
+        "company_name": {
+          "type": ["string", "null"]
+        },
+        "tier": {
+          "type": "string"
+        },
+        "signature_scheme": {
+          "type": ["string", "null"],
+          "enum": ["pqc-hybrid-v4", "ed25519-v3", "schnorr-rfc5114", null]
+        },
+        "expires_at": {
+          "type": ["string", "null"]
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "security_shield_pro": {
+          "type": "boolean"
+        },
+        "security_threat_intel": {
+          "type": "boolean"
+        },
+        "security_edge_cf": {
+          "type": "boolean"
+        },
+        "security_purple_team_full": {
+          "type": "boolean"
+        },
+        "ha_redis_sync": {
+          "type": "boolean"
+        },
+        "verification_error": {
+          "type": ["string", "null"]
+        }
+      }
+    }
+  }
+}

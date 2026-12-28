@@ -1,0 +1,30 @@
+{
+  "schema": "evonet-security/v1",
+  "enabled": true,
+  "challenge_threshold": 40,
+  "tarpit_threshold": 70,
+  "block_threshold": 100,
+  "window_seconds": 300,
+  "decay_half_life_seconds": 600,
+  "recon_distinct_4xx_threshold": 8,
+  "tarpit_max_delay_ms": 1200,
+  "canary_paths": [
+    "/.env",
+    "/.env.local",
+    "/.env.production",
+    "/.git/config",
+    "/.git/HEAD",
+    "/wp-login.php",
+    "/xmlrpc.php",
+    "/phpinfo.php",
+    "/actuator/env",
+    "/api/admin/debug-keys",
+    "/api/v1/internal/keys",
+    "/swagger-internal.json",
+    "/openapi-internal.json",
+    "/server-status"
+  ],
+  "blocked_actor_hashes": [],
+  "rag_injection_action": "sanitize",
+  "mcp_max_calls_per_session": 20
+}

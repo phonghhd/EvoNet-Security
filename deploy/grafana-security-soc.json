@@ -1,0 +1,114 @@
+{
+  "uid": "evonet-security-soc-v1",
+  "title": "EvoNet-Security SOC — AI Anti-Agent Defense & Sidecar Telemetry (evonet-security/v1)",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "tags": ["evonet-security", "soc", "anti-agent", "mcp", "rag-defense", "sidecar"],
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Total Inspected Requests",
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "expr": "evonet_security_requests_total",
+          "legendFormat": "Inspected Requests"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Hard Blocks (HTTP 403)",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "expr": "evonet_security_blocks_total",
+          "legendFormat": "Blocked Requests"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Progressive Tarpits (HTTP 429)",
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "expr": "evonet_security_tarpits_total",
+          "legendFormat": "Tarpitted Requests"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Canary / Honeypot Traps Triggered",
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "expr": "evonet_security_canary_hits_total",
+          "legendFormat": "Canary Hits"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Edge & Sidecar Traffic vs Enforcement Actions",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "evonet_security_requests_total",
+          "legendFormat": "Total Requests"
+        },
+        {
+          "expr": "evonet_security_blocks_total",
+          "legendFormat": "Blocks (403)"
+        },
+        {
+          "expr": "evonet_security_tarpits_total",
+          "legendFormat": "Tarpits (429)"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "AI Attack Vectors: Canary, RAG Prompt Injection & MCP Tool-Chain Blocks",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "evonet_security_canary_hits_total",
+          "legendFormat": "Canary / Honeypot Hits"
+        },
+        {
+          "expr": "evonet_security_rag_injections_total",
+          "legendFormat": "RAG / Prompt Injections"
+        },
+        {
+          "expr": "evonet_security_mcp_blocks_total",
+          "legendFormat": "MCP Tool-Chain Blocks"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Tracked Actor Shards & Sidecar Edition Metadata",
+      "gridPos": { "x": 0, "y": 12, "w": 24, "h": 6 },
+      "targets": [
+        {
+          "expr": "evonet_security_active_actors",
+          "legendFormat": "Active Tracked Actors"
+        },
+        {
+          "expr": "evonet_security_info",
+          "legendFormat": "Edition ({{edition}} / license={{license_valid}})"
+        }
+      ]
+    }
+  ]
+}

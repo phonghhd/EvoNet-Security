@@ -1,0 +1,30 @@
+[package]
+name = "sec-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Pure-Rust Verify-Only Security Core Engine for EvoNet-Security Desktop: PQC Hybrid v4 (Ed25519 + ML-DSA-65), Unified Open-Core Entitlement Gate, Decree 13 DLP + Indirect Prompt Injection Scanner, MCP Auditor & Runtime Guard, CycloneDX 1.5 SBOM + KEV/OSV Scanner, Local Loopback AI/MCP Firewall Proxy, Purple-Team Auditor, and Edge SOC Client."
+
+[dependencies]
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "5"
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+fips204 = "0.4"
+hex = "0.4"
+hmac = "0.12"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
+unicode-normalization = "0.1"
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+zeroize = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,363 @@
+name: EvoNet-Security CI — Shield, Edge Worker, Purple-Team, SBOM & Hardened Container
+
+# Optional Cloudflare Edge Auto-Deploy (mirrors evonet-studio-portal deploy-portal.yml).
+# Configure these Repository Secrets in GitHub -> Settings -> Secrets and variables -> Actions -> Secrets:
+#   - CLOUDFLARE_API_TOKEN      (Workers Scripts:Edit; add Zone:Workers Routes:Edit if using EDGE_CUSTOM_DOMAIN)
+#   - CLOUDFLARE_ACCOUNT_ID     (Cloudflare Account ID)
+#   - UPSTREAM_ORIGIN           (Encrypted origin URL protected behind Edge Shield, e.g. https://origin.example.com)
+#   - EVONET_SEC_ADMIN_TOKEN    (Strong 256-bit admin token for /_evonet_sec/admin/* control plane)
+#   - ACTOR_HASH_SALT           (Optional 256-bit salt for Decree 13 / GDPR anonymous actor_hash)
+#   - TURNSTILE_SECRET          (Optional Cloudflare Turnstile secret key for fail-closed anti-bot siteverify)
+#   - TURNSTILE_HOSTNAMES       (Required when TURNSTILE_SECRET is set; comma-separated production hostnames)
+#   - AGENT_DEFENSE_TARPIT_MS   (Optional bounded tarpit delay in ms for trapped scanners/agents)
+#
+# Optional Repository Variables (Settings -> Secrets and variables -> Actions -> Variables):
+#   - EDGE_CUSTOM_DOMAIN        (Optional custom domain bound via --domain, e.g. shield.evonetai.cloud)
+#   - EDGE_SMOKE_URL            (Optional post-deploy smoke URL, e.g. https://shield.evonetai.cloud)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-shield-and-purple:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout EvoNet-Security Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install EvoNet-Security & Dev Test Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]" pyyaml
+
+      - name: Run Python Shield, Threat Intel & Purple-Team Pytest Suite
+        run: pytest tests/ -v
+
+      - name: Generate Deterministic CycloneDX 1.5 SBOM (sbom-security.cdx.json)
+        run: |
+          python - <<'PY'
+          import importlib.metadata
+          import json
+          import urllib.parse
+          from pathlib import Path
+
+          components_by_purl = {}
+          for dist in importlib.metadata.distributions():
+              name = (dist.metadata.get("Name") or "").strip()
+              ver = (dist.version or "").strip()
+              if not name or not ver:
+                  continue
+              purl = f"pkg:pypi/{urllib.parse.quote(name.lower(), safe='')}@{urllib.parse.quote(ver, safe='')}"
+              components_by_purl[purl] = {
+                  "type": "library",
+                  "name": name,
+                  "version": ver,
+                  "purl": purl,
+                  "properties": [{"name": "evonet:ecosystem", "value": "pypi"}],
+              }
+
+          lock_path = Path("edge-cloudflare/package-lock.json")
+          if lock_path.is_file():
+              lock = json.loads(lock_path.read_text(encoding="utf-8"))
+              for pkg_key, meta in (lock.get("packages") or {}).items():
+                  if not pkg_key or not isinstance(meta, dict):
+                      continue
+                  ver = str(meta.get("version") or "").strip()
+                  name = str(meta.get("name") or pkg_key.split("node_modules/")[-1]).strip()
+                  if not name or not ver:
+                      continue
+                  if name.startswith("@") and "/" in name:
+                      scope, sub = name[1:].split("/", 1)
+                      purl = f"pkg:npm/%40{urllib.parse.quote(scope, safe='')}/{urllib.parse.quote(sub, safe='')}@{urllib.parse.quote(ver, safe='')}"
+                  else:
+                      purl = f"pkg:npm/{urllib.parse.quote(name, safe='')}@{urllib.parse.quote(ver, safe='')}"
+                  components_by_purl[purl] = {
+                      "type": "library",
+                      "name": name,
+                      "version": ver,
+                      "purl": purl,
+                      "properties": [{"name": "evonet:ecosystem", "value": "npm"}],
+                  }
+
+          components = [components_by_purl[k] for k in sorted(components_by_purl.keys())]
+          if not components:
+              raise SystemExit("Refusing to write empty CycloneDX 1.5 SBOM.")
+
+          bom = {
+              "bomFormat": "CycloneDX",
+              "specVersion": "1.5",
+              "version": 1,
+              "metadata": {
+                  "component": {
+                      "type": "application",
+                      "name": "evonet-security",
+                      "version": "0.1.0",
+                  }
+              },
+              "components": components,
+          }
+          Path("sbom-security.cdx.json").write_text(
+              json.dumps(bom, indent=2, ensure_ascii=False) + "\n",
+              encoding="utf-8",
+          )
+          print(f"SBOM_SECURITY_OK: {len(components)} components written to sbom-security.cdx.json")
+          PY
+
+      - name: Upload CycloneDX 1.5 SBOM Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-security-cyclonedx
+          path: sbom-security.cdx.json
+
+  edge-cloudflare-worker:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout EvoNet-Security Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: edge-cloudflare/package-lock.json
+
+      - name: Install, Typecheck, Test & Dry-Run Cloudflare Edge Worker
+        run: |
+          cd edge-cloudflare
+          npm ci
+          npm run types
+          npm run typecheck
+          npm test
+          npm run deploy:dry
+
+  docker-trivy-cosign:
+    runs-on: ubuntu-latest
+    needs: [python-shield-and-purple, edge-cloudflare-worker]
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout EvoNet-Security Repository
+        uses: actions/checkout@v4
+
+      - name: Build & Verify Non-Root Sidecar Docker Image (UID 1000)
+        id: build_sidecar
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/evonet-security"
+          IMMUTABLE_TAG="v1-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::8}"
+          docker build -f deploy/Dockerfile \
+            -t "${IMAGE}:${IMMUTABLE_TAG}" \
+            -t "${IMAGE}:v1" .
+          docker run --rm --entrypoint python3 "${IMAGE}:${IMMUTABLE_TAG}" -c "import os, evonet_security; assert os.getuid() == 1000, f'Expected UID 1000, got {os.getuid()}'; print('SIDECAR_UID_1000_OK')"
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "immutable_tag=${IMMUTABLE_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Trivy Container CVE Scan (CRITICAL/HIGH Fail-Closed Before Push)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ steps.build_sidecar.outputs.image }}:${{ steps.build_sidecar.outputs.immutable_tag }}
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Set up QEMU for Multi-Arch Container Push
+        if: github.event_name != 'pull_request'
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        if: github.event_name != 'pull_request'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Install Sigstore Cosign
+        if: github.event_name != 'pull_request'
+        uses: sigstore/cosign-installer@v3
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & Push Multi-Arch Sidecar Image (SBOM + Provenance)
+        id: push_sidecar
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          sbom: true
+          provenance: mode=min
+          tags: |
+            ${{ steps.build_sidecar.outputs.image }}:${{ steps.build_sidecar.outputs.immutable_tag }}
+            ${{ steps.build_sidecar.outputs.image }}:v1
+
+      - name: Cosign-Sign Pushed Sidecar Image Digest
+        if: github.event_name != 'pull_request'
+        env:
+          IMAGE: ${{ steps.build_sidecar.outputs.image }}
+          DIGEST: ${{ steps.push_sidecar.outputs.digest }}
+          COSIGN_YES: "true"
+        run: |
+          if [ -z "${DIGEST}" ]; then
+            echo "ERROR: Missing pushed image digest for Cosign signing!" >&2
+            exit 1
+          fi
+          cosign sign --yes "${IMAGE}@${DIGEST}"
+
+  deploy-edge-cloudflare:
+    runs-on: ubuntu-latest
+    needs: [python-shield-and-purple, edge-cloudflare-worker]
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: edge-cloudflare
+    steps:
+      - name: Checkout EvoNet-Security Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: edge-cloudflare/package-lock.json
+
+      - name: Install Edge Worker Dependencies
+        run: npm ci
+
+      - name: Deploy Cloudflare Edge Worker & Sync Encrypted Secrets Atomically
+        id: deploy_edge
+        if: github.event_name != 'pull_request'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          UPSTREAM_ORIGIN: ${{ secrets.UPSTREAM_ORIGIN }}
+          EVONET_SEC_ADMIN_TOKEN: ${{ secrets.EVONET_SEC_ADMIN_TOKEN }}
+          ACTOR_HASH_SALT: ${{ secrets.ACTOR_HASH_SALT }}
+          TURNSTILE_SECRET: ${{ secrets.TURNSTILE_SECRET }}
+          TURNSTILE_HOSTNAMES: ${{ secrets.TURNSTILE_HOSTNAMES }}
+          AGENT_DEFENSE_TARPIT_MS: ${{ secrets.AGENT_DEFENSE_TARPIT_MS }}
+          EDGE_CUSTOM_DOMAIN: ${{ vars.EDGE_CUSTOM_DOMAIN }}
+        run: |
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            echo "::notice::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not configured — skipping Edge Worker deploy (safe for forks & dry CI)."
+            echo "deployed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for req in UPSTREAM_ORIGIN EVONET_SEC_ADMIN_TOKEN; do
+            if [ -z "${!req:-}" ]; then
+              echo "::error::Missing required GitHub Actions secret for Edge deploy: $req"
+              exit 1
+            fi
+          done
+          if [ -n "${TURNSTILE_SECRET:-}" ] && [ -z "${TURNSTILE_HOSTNAMES:-}" ]; then
+            echo "::error::TURNSTILE_HOSTNAMES is required whenever TURNSTILE_SECRET is configured."
+            exit 1
+          fi
+          node -e '
+            const raw = (process.env.UPSTREAM_ORIGIN || "").trim();
+            let parsed;
+            try {
+              parsed = new URL(raw);
+            } catch {
+              console.error("::error::UPSTREAM_ORIGIN secret is not a valid URL.");
+              process.exit(1);
+            }
+            const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
+            if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !host || host === "example.invalid" || host.endsWith(".invalid") || parsed.username || parsed.password) {
+              console.error("::error::UPSTREAM_ORIGIN secret must be a valid http(s) origin without credentials or .invalid host.");
+              process.exit(1);
+            }
+          '
+          SECRETS_FILE="$(mktemp)"
+          trap 'rm -f "$SECRETS_FILE"' EXIT
+          chmod 600 "$SECRETS_FILE"
+          node -e '
+            const fs = require("fs");
+            const keys = [
+              "UPSTREAM_ORIGIN",
+              "EVONET_SEC_ADMIN_TOKEN",
+              "ACTOR_HASH_SALT",
+              "TURNSTILE_SECRET",
+              "TURNSTILE_HOSTNAMES",
+              "AGENT_DEFENSE_TARPIT_MS",
+            ];
+            const out = {};
+            for (const k of keys) {
+              if (process.env[k]) out[k] = process.env[k];
+            }
+            fs.writeFileSync(process.argv[1], JSON.stringify(out), { mode: 0o600 });
+          ' "$SECRETS_FILE"
+          DEPLOY_ARGS=(deploy --secrets-file "$SECRETS_FILE")
+          if [ -n "${EDGE_CUSTOM_DOMAIN:-}" ]; then
+            DEPLOY_ARGS+=(--domain "${EDGE_CUSTOM_DOMAIN}")
+          fi
+          npx wrangler "${DEPLOY_ARGS[@]}"
+          echo "deployed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Post-Deploy Live Smoke Verification (/_evonet_sec/health)
+        if: github.event_name != 'pull_request' && steps.deploy_edge.outputs.deployed == 'true'
+        env:
+          EDGE_SMOKE_URL: ${{ vars.EDGE_SMOKE_URL }}
+          EDGE_CUSTOM_DOMAIN: ${{ vars.EDGE_CUSTOM_DOMAIN }}
+        run: |
+          BASE_URL="${EDGE_SMOKE_URL:-}"
+          if [ -z "${BASE_URL}" ] && [ -n "${EDGE_CUSTOM_DOMAIN:-}" ]; then
+            BASE_URL="https://${EDGE_CUSTOM_DOMAIN}"
+          fi
+          if [ -z "${BASE_URL}" ]; then
+            echo "::notice::Set repository variable EDGE_SMOKE_URL (or EDGE_CUSTOM_DOMAIN) to enable post-deploy /_evonet_sec/health smoke verification."
+            exit 0
+          fi
+          BASE_URL="${BASE_URL%/}"
+          URL="${BASE_URL}/_evonet_sec/health"
+          OK=0
+          for attempt in 1 2 3 4 5; do
+            BODY_FILE="$(mktemp)"
+            CODE="$(curl -sS -o "${BODY_FILE}" -w '%{http_code}' --max-time 15 "${URL}" || echo 000)"
+            if [ "${CODE}" = "200" ] && node -e '
+              const fs = require("fs");
+              const obj = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              if (!obj || obj.ok !== true || obj.schema !== "evonet-security/v1" || obj.upstream_configured !== true) {
+                process.exit(1);
+              }
+            ' "${BODY_FILE}"; then
+              echo "[SMOKE OK] GET ${URL} -> HTTP 200 valid evonet-security/v1 health (upstream_configured=true, attempt ${attempt})"
+              rm -f "${BODY_FILE}"
+              OK=1
+              break
+            fi
+            echo "[SMOKE RETRY] GET ${URL} -> HTTP ${CODE} (attempt ${attempt}/5)" >&2
+            rm -f "${BODY_FILE}"
+            sleep 3
+          done
+          if [ "${OK}" -ne 1 ]; then
+            echo "ERROR: Post-deploy smoke verification failed for ${URL}" >&2
+            exit 1
+          fi

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "EvoNet Security",
+  "version": "0.1.0",
+  "identifier": "vn.evonet.security",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1421",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "EvoNet Security — AI Firewall & Cyber Defense Center",
+        "url": "index.html",
+        "width": 1280,
+        "height": 840,
+        "minWidth": 960,
+        "minHeight": 640,
+        "resizable": true,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' http://127.0.0.1:* http://localhost:*"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": false,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "category": "Utility",
+    "shortDescription": "AI Firewall 24/7, MCP Guard, Decree 13 DLP, SBOM/KEV Scanner & Edge SOC Center",
+    "longDescription": "EvoNet Security Desktop bảo vệ 24/7 cho AI & MCP trên Windows, macOS và Linux: Local Loopback AI/MCP Firewall Proxy, Decree 13 DLP & Prompt Injection Guard, Cross-Platform MCP Auditor, Project Secret & CycloneDX 1.5 SBOM + KEV Scanner, Purple-Team Adversarial Auditor và Remote Cloudflare Edge SOC Control Plane."
+  }
+}

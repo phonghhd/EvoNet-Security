@@ -1,0 +1,88 @@
+# ==============================================================================
+# EvoNet-Security Open-Core — Standalone AI Security Sidecar Reverse Proxy Stack
+#
+# Usage:
+#   Standard (single node):
+#     EVONET_SECURITY_ADMIN_TOKEN=change-me docker compose -f deploy/docker-compose.security-sidecar.yml up -d
+#   High Availability (with Redis actor/policy sync — Pro/Enterprise):
+#     EVONET_SECURITY_ADMIN_TOKEN=change-me EVONET_REDIS_URL=redis://redis:6379/0 \
+#       docker compose -f deploy/docker-compose.security-sidecar.yml --profile ha up -d
+# ==============================================================================
+services:
+  evonet-security-sidecar:
+    image: ${EVONET_SECURITY_IMAGE:-ghcr.io/phonghhd/evonet-security:v1}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: evonet-security-sidecar
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${EVONET_SECURITY_PORT:-8090}:8090"
+    environment:
+      - EVONET_UPSTREAM_URL=${EVONET_UPSTREAM_URL:-http://evonet-studio:8080}
+      - EVONET_SECURITY_ADMIN_TOKEN=${EVONET_SECURITY_ADMIN_TOKEN:?Set EVONET_SECURITY_ADMIN_TOKEN}
+      - EVONET_LICENSE_FILE=/app/license/license.key
+      - EVONET_TRUST_PROXY=${EVONET_TRUST_PROXY:-true}
+      - EVONET_REDIS_URL=${EVONET_REDIS_URL:-}
+      - EVONET_AGENT_DEFENSE_SALT=${EVONET_AGENT_DEFENSE_SALT:-}
+    volumes:
+      - ./license.key:/app/license/license.key:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/_evonet_sec/health', timeout=4)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "25m"
+        max-file: "5"
+    networks:
+      - evonet-security-net
+
+  redis:
+    image: ${EVONET_REDIS_IMAGE:-redis:7-alpine}
+    container_name: evonet-security-redis
+    restart: unless-stopped
+    profiles: ["ha"]
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--maxmemory",
+        "256mb",
+        "--maxmemory-policy",
+        "allkeys-lru",
+      ]
+    expose:
+      - "6379"
+    volumes:
+      - evonet_security_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - evonet-security-net
+
+volumes:
+  evonet_security_redis_data:
+
+networks:
+  evonet-security-net:
+    driver: bridge

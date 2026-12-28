@@ -1,0 +1,13 @@
+{
+  "bundle": {
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://portal.evonetai.cloud/api/security/desktop/update/{{target}}/{{current_version}}"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk3REZEMDU4ODlDMTI1NkYKUldSdkpjR0pXTkRmbDV4Wnh3ZFRPKy9SRXdtOFB6TFRmUXRGOEhZb0lpeWttZklGRUlJWFZ0OGUK"
+    }
+  }
+}

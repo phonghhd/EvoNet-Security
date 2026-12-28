@@ -1,0 +1,21 @@
+// Optional runtime secrets & configuration overrides for EvoNet-Security Edge Shield.
+// Merged with generated Wrangler bindings in `worker-configuration.d.ts`.
+interface Env {
+  UPSTREAM_ORIGIN?: string;
+  EVONET_SEC_ADMIN_TOKEN?: string;
+  AGENT_DEFENSE_TARPIT_MS?: string;
+  TURNSTILE_SECRET?: string;
+  TURNSTILE_HOSTNAMES?: string;
+  ACTOR_HASH_SALT?: string;
+}
+
+declare namespace Cloudflare {
+  interface Env {
+    UPSTREAM_ORIGIN?: string;
+    EVONET_SEC_ADMIN_TOKEN?: string;
+    AGENT_DEFENSE_TARPIT_MS?: string;
+    TURNSTILE_SECRET?: string;
+    TURNSTILE_HOSTNAMES?: string;
+    ACTOR_HASH_SALT?: string;
+  }
+}

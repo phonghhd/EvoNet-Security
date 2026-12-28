@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "evonet-security"
+version = "0.1.0"
+description = "EvoNet-Security Open-Core — Standalone AI Security Sidecar Proxy, Unified 1-License Entitlement Gate, and evonet-security/v1 Anti-Agent Defense"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+    { name = "EvoNet AI Ecosystem" },
+]
+keywords = ["ai-security", "sidecar-proxy", "anti-agent-defense", "prompt-injection", "mcp-security", "pqc", "evonet"]
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+    "httpx>=0.27.0",
+    "cryptography>=46.0.0",
+    "vietnamese-ai>=31.3.0",
+]
+
+[project.optional-dependencies]
+ha = [
+    "redis>=5.0.0",
+]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.6.0",
+]
+
+[project.scripts]
+evonet-sec = "evonet_security.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["evonet_security*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = [
+    "unit: Fast isolated unit tests",
+    "integration: Multi-component or live loopback TCP integration tests",
+    "security: Security control, cryptographic, and fail-closed boundary tests",
+    "threat_intel: Threat intelligence feeds, SBOM/KEV/OSV, and Radar sync tests",
+    "edge: Cloudflare Edge Worker and Turnstile/WAF integration tests",
+    "purple_team: Automated adversarial red/blue purple-team validation suite",
+]
