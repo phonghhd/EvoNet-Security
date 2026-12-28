@@ -25,10 +25,16 @@ FROM ${BASE_IMAGE} AS runtime
 
 WORKDIR /app
 
+ENV DEBIAN_FRONTEND=noninteractive
 ENV PYTHONUNBUFFERED=1
 ENV EVONET_UPSTREAM_URL="http://evonet-studio:8080"
 ENV EVONET_LICENSE_FILE="/app/license/license.key"
 ENV EVONET_TRUST_PROXY="true"
+
+RUN apt-get update && \
+    apt-get upgrade -y --no-install-recommends && \
+    rm -rf /var/lib/apt/lists/* && \
+    python3 -m pip install --no-cache-dir --upgrade pip
 
 COPY --from=builder /wheels /tmp/wheels
 

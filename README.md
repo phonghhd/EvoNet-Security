@@ -184,39 +184,6 @@ EVONET_REDIS_URL="redis://redis:6379/0" \
 
 ---
 
-## ☁️ Triển Khai Cloudflare Edge Auto-Deploy
-
-Mỗi khi push lên nhánh `main`, workflow [`.github/workflows/ci-security.yml`](.github/workflows/ci-security.yml) tự động chạy toàn bộ kiểm thử, đồng bộ nguyên tử mọi secret mã hóa qua `wrangler deploy --secrets-file` và kiểm chứng live `GET /_evonet_sec/health` (tự bỏ qua an toàn trên PR và fork chưa nạp token).
-
-Cấu hình tại **GitHub → Settings → Secrets and variables → Actions**:
-
-| Loại | Tên biến | Bắt buộc | Mô tả |
-| --- | --- | :---: | --- |
-| **Secret** | `CLOUDFLARE_API_TOKEN` | ✅ | Quyền `Workers Scripts:Edit` (thêm `Zone:Workers Routes:Edit` khi dùng custom domain) |
-| **Secret** | `CLOUDFLARE_ACCOUNT_ID` | ✅ | Account ID Cloudflare của bạn |
-| **Secret** | `UPSTREAM_ORIGIN` | ✅ | URL origin thật cần bảo vệ, mã hóa ẩn hoàn toàn khỏi `wrangler.jsonc` (không đặt trùng domain Edge hay `localhost`) |
-| **Secret** | `EVONET_SEC_ADMIN_TOKEN` | ✅ | Khóa quản trị 256-bit cho `/_evonet_sec/admin/*` (`openssl rand -hex 32`) |
-| **Secret** | `ACTOR_HASH_SALT` | Khuyến nghị | Muối 256-bit cho băm ẩn danh Nghị định 13 / GDPR |
-| **Secret** | `TURNSTILE_SECRET` & `TURNSTILE_HOSTNAMES` | Tùy chọn | Kiểm tra anti-bot Turnstile fail-closed (bắt buộc khai báo đủ cả 2 nếu bật) |
-| **Secret** | `AGENT_DEFENSE_TARPIT_MS` | Tùy chọn | Độ trễ tarpit giới hạn (ms) khi bẫy AI scanner |
-| **Variable** | `EDGE_CUSTOM_DOMAIN` | Tùy chọn | Subdomain Edge (ví dụ `security.evonetai.cloud`) gắn tự động qua `--domain` |
-| **Variable** | `EDGE_SMOKE_URL` | Tùy chọn | URL kiểm chứng sau deploy (ví dụ `https://security.evonetai.cloud`) |
-
----
-
-## 🛡️ CI/CD, Ma Trận 3 HĐH & Chuỗi Cung Ứng Bảo Mật
-
-- **[`.github/workflows/ci-security.yml`](.github/workflows/ci-security.yml)**:
-  - **`python-shield-and-purple`**: Chạy toàn bộ bộ kiểm thử Sidecar, Threat Intel & Purple-Team + xuất CycloneDX 1.5 SBOM (`sbom-security.cdx.json`).
-  - **`edge-cloudflare-worker`**: Chạy `wrangler types`, `tsc --noEmit`, Miniflare SQLite `AgentDefenseDO` Vitest và `wrangler deploy --dry-run`.
-  - **`docker-trivy-cosign`**: Kiểm định `USER 1000:1000`, quét **Trivy `CRITICAL,HIGH` (`exit-code: "1"`) nghiêm ngặt trước khi push**, build multi-arch `linux/amd64,linux/arm64` lên GHCR và ký **Sigstore Cosign keyless**.
-  - **`deploy-edge-cloudflare`**: Cô lập tuyệt đối khỏi PR (`if: github.event_name != 'pull_request'`), đồng bộ secret nguyên tử `--secrets-file` & smoke test live.
-- **[`.github/workflows/build-security-desktop.yml`](.github/workflows/build-security-desktop.yml)**:
-  - Kiểm định Rust `clippy -D warnings` + `cargo test` + Preact `< 500 KB` budget + xuất CycloneDX 1.5 SBOM (`sbom-security-desktop.cdx.json`).
-  - Ma trận đóng gói đa nền tảng **Ubuntu (`ubuntu-22.04` → `.deb` / `.AppImage`)**, **macOS (`aarch64-apple-darwin` → `.dmg`)**, và **Windows (`x86_64-pc-windows-msvc` → `.msi` / `.exe`)** kèm cổng kích thước `< 15 MB` và `SHA256SUMS.txt`.
-
----
-
 ## 📁 Cấu Trúc Mã Nguồn
 
 ```text

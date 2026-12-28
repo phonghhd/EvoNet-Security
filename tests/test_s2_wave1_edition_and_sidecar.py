@@ -31,19 +31,14 @@ from evonet_security import (
     create_security_sidecar_app,
 )
 from evonet_security.cli import main as cli_main
+from tests._standalone_issuer import StandaloneTestLicenseIssuer
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-ENTERPRISE_REPO_ROOT = REPO_ROOT.parent / "evonet-studio-enterprise"
 
 
 def _load_enterprise_license_manager():
-    """Import sibling `LicenseManager` solely inside tests to mint real cryptographic licenses."""
-    ent_path = str(ENTERPRISE_REPO_ROOT)
-    if ent_path not in sys.path:
-        sys.path.insert(0, ent_path)
-    from evonet_studio.enterprise.license_manager import LicenseManager  # type: ignore[import-not-found]
-
-    return LicenseManager
+    """Return standalone cryptographic test issuer (zero dependency on sibling private repos)."""
+    return StandaloneTestLicenseIssuer
 
 
 def _encode_unicode_tags(ascii_text: str) -> str:

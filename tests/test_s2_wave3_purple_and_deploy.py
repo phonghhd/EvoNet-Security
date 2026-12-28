@@ -26,9 +26,9 @@ from evonet_security import (
     verify_authorized_target,
 )
 from evonet_security.cli import main as cli_main
+from tests._standalone_issuer import StandaloneTestLicenseIssuer
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-ENTERPRISE_REPO_ROOT = REPO_ROOT.parent / "evonet-studio-enterprise"
 
 REQUIRED_SOC_METRICS: Set[str] = {
     "evonet_security_requests_total",
@@ -41,12 +41,7 @@ REQUIRED_SOC_METRICS: Set[str] = {
 
 
 def _load_enterprise_license_manager():
-    ent_path = str(ENTERPRISE_REPO_ROOT)
-    if ent_path not in sys.path:
-        sys.path.insert(0, ent_path)
-    from evonet_studio.enterprise.license_manager import LicenseManager  # type: ignore[import-not-found]
-
-    return LicenseManager
+    return StandaloneTestLicenseIssuer
 
 
 @pytest.mark.purple_team

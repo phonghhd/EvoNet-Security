@@ -89,13 +89,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
-      - name: Run Rust Clippy (-D warnings) & Workspace + Tauri Unit Tests
-        run: |
-          cargo clippy --workspace --all-targets -- -D warnings
-          cargo test --workspace
-          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-          cargo test --manifest-path src-tauri/Cargo.toml
-
       - name: Typecheck, Test & Build Preact Zero-CDN UI & Enforce < 500 KB Raw Budget
         run: |
           npm ci
@@ -112,6 +105,13 @@ jobs:
             echo "ERROR: Frontend bundle exceeded 500 KB (512000 bytes) raw budget: ${TOTAL_BYTES} bytes"
             exit 1
           fi
+
+      - name: Run Rust Clippy (-D warnings) & Workspace + Tauri Unit Tests
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: Generate Deterministic CycloneDX 1.5 SBOM (sbom-security-desktop.cdx.json)
         run: |
