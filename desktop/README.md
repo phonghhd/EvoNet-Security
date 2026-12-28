@@ -1,44 +1,54 @@
-# 🛡️ EvoNet Security Desktop (`evonet-security/desktop/`)
+<div align="center">
+  <h1>🛡️ EvoNet Security Desktop</h1>
+  <p><b>Lightweight (&lt; 15 MB) Cross-Platform AI &amp; MCP Endpoint Firewall — Windows, Ubuntu &amp; macOS</b></p>
+  <p><em>Chạy ngầm System Tray 24/7. Bảo vệ Cursor, Claude Code, Ollama &amp; MCP cục bộ. Xác thực PQC FIPS 204.</em></p>
 
-**Ứng dụng Bảo mật AI & MCP Đa nền tảng (`< 15 MB`) cho Windows, Ubuntu & macOS** — xây dựng bằng **Tauri v2 + Rust (`sec-core`) + Preact/TypeScript Zero-CDN**.
-
----
-
-## ✨ 6 Trung tâm Bảo vệ 24/7 (Chạy ngầm System Tray)
-
-1. **Tổng quan 24/7 (`Dashboard`)**: Theo dõi trạng thái lá chắn cục bộ & Cloudflare Edge, bật/tắt nhanh **Local AI Firewall** và **Tự khởi động cùng hệ điều hành (Autostart)**, nhật ký sự kiện chuẩn **Nghị định 13** (chỉ ghi `actor_hash` & `evidence_digest`, không lưu PII/secret thô).
-2. **AI & MCP Firewall (`127.0.0.1:8090`)**: Proxy thuần Rust tốc độ cao chặn/làm sạch rò rỉ Secret (OpenAI, AWS, GitHub, PEM), DLP Nghị định 13 (CCCD, MST, thẻ Luhn), Indirect Prompt Injection & Unicode Tag Smuggling. Đi kèm nút **Sao chép Cấu hình 1-Click** cho **Cursor, Claude Code, Terminal (OpenAI/Anthropic SDK) và Ollama/LiteLLM**.
-3. **MCP Config Auditor**: Tự động tìm và kiểm toán file cấu hình MCP trên Windows/macOS/Linux (Claude Desktop, Cursor, Windsurf, VS Code, Antigravity), phát hiện token ghi trần, lệnh shell nguy hiểm, gói `npx @latest` không ghim và mount thư mục nhạy cảm (`~/.ssh`, `~/.aws`, `/`).
-4. **Quét Dự án & CycloneDX 1.5 SBOM / CVE**: Quét thư mục dự án phát hiện secret lộ, tự sinh **CycloneDX 1.5 SBOM** (`package-lock.json`, `Cargo.lock`, `requirements.txt`, `pyproject.toml`) và đối chiếu **OSV.dev + Cloudflare Radar KEV/EPSS** theo thang rủi ro `0–100`.
-5. **Threat Intel Radar (PQC Hybrid v4)**: Kéo bản tin từ `https://portal.evonetai.cloud/api/security/threat-intel/latest.json` hoặc nạp file **Air-Gapped/Offline `.json`**, xác thực chữ ký **Ed25519 + NIST FIPS 204 ML-DSA-65** trực tiếp trong Rust.
-6. **Purple-Team Self-Audit, Remote SOC & Bản quyền Thống nhất**:
-   - Chạy kiểm thử tấn công tự vệ 1-Click (**Lite 3 kịch bản** Free / **Full 8 kịch bản** Enterprise + xuất báo cáo JSON/HTML).
-   - Quản trị trực tiếp Cloudflare Edge Shield (`https://security.evonetai.cloud`) với admin token lưu an toàn trong **OS Keychain** (`keyring` — không ghi ra đĩa).
-   - Nạp chung **1 file `license.key` (`pqc-hybrid-v4`)** với `EvoNet-Studio` và `EvoNet Desktop` (chế độ **Verify-Only**).
+  <img src="https://img.shields.io/badge/Shell-Tauri%20v2%20%2B%20Rust-f97316" alt="Tauri v2 + Rust">
+  <img src="https://img.shields.io/badge/UI-Preact%20Zero--CDN%20(101%20KiB)-0ea5e9" alt="Preact Zero-CDN">
+  <img src="https://img.shields.io/badge/Ubuntu%20.deb-4.37%20MiB-10b981" alt="Ubuntu deb Size">
+  <img src="https://img.shields.io/badge/PQC-FIPS%20204%20ML--DSA--65-purple" alt="PQC FIPS 204">
+  <img src="https://img.shields.io/badge/Tests-40%2F40%20Passed-brightgreen" alt="Tests">
+</div>
 
 ---
 
-## 🛠️ Lệnh Phát triển, Kiểm thử & Đóng gói
+**EvoNet Security Desktop** là ứng dụng bảo mật bản địa nằm trong kho mã nguồn [**EvoNet-Security**](../README.md), đóng gói siêu nhẹ cho **Windows (`.msi`/`.exe`)**, **macOS (`.dmg`)** và **Ubuntu/Linux (`.deb`/`.AppImage`)**. Toàn bộ logic phòng thủ chạy ở tầng **Rust thuần (`sec-core`)**, lưu khóa bí mật trong **OS Keychain (`keyring`)** và dùng chung **1 file `license.key` (`pqc-hybrid-v4`)** với EvoNet-Studio & EvoNet Desktop.
+
+---
+
+## ✨ 6 Màn Hình Trung Tâm Bảo Vệ 24/7
+
+| # | Phân khu | Chức năng cốt lõi |
+| :-: | --- | --- |
+| **1** | **📊 Tổng quan 24/7** | Bật/tắt Local AI Firewall & Tự khởi động cùng HĐH (Autostart), đếm mối đe dọa thời gian thực, nhật ký Nghị định 13 (chỉ lưu `actor_hash` & `evidence_digest`, 0 PII/secret thô) |
+| **2** | **🔥 AI & MCP Firewall** | Reverse proxy cục bộ `127.0.0.1:8090` chặn/che API key, PEM, CCCD/MST/Luhn, Prompt Injection & Unicode Smuggling; kèm nút **Sao chép Cấu hình 1-Click** cho Cursor, Claude Code, Terminal & Ollama |
+| **3** | **🔌 MCP Config Auditor** | Tự tìm và kiểm toán file cấu hình MCP trên Windows/macOS/Linux (Claude Desktop, Cursor, Windsurf, VS Code, Antigravity) phát hiện token ghi trần, `npx @latest`, lệnh shell và mount nhạy cảm |
+| **4** | **🔍 Project & SBOM/CVE** | Chọn thư mục dự án trên máy → quét lộ bí mật, sinh CycloneDX 1.5 SBOM (`npm`/`Cargo`/`PyPI`) và đối chiếu **OSV.dev + Cloudflare Radar KEV/EPSS** theo thang điểm `0–100` |
+| **5** | **📡 Threat Intel Radar** | Đồng bộ trực tuyến từ `portal.evonetai.cloud` hoặc nạp file **Air-Gapped `.json`**, xác thực chữ ký **PQC Hybrid v4 (`Ed25519 + ML-DSA-65`)** trực tiếp trong Rust |
+| **6** | **🧪 Purple-Team & SOC** | Chạy **Self-Audit 1-Click** (Lite 3 kịch bản Free / Full 8 kịch bản Enterprise + xuất JSON/HTML), quản trị `security.evonetai.cloud` qua OS Keychain và nạp `license.key` |
+
+---
+
+## 🛠️ Phát Triển, Kiểm Thử & Đóng Gói
 
 ### Yêu cầu môi trường
-- **Rust** (`>= 1.85`, đã kiểm định trên `1.95.0`) + `clippy`
-- **Node.js** (`>= 20`, đã kiểm định trên `22.x`)
-- **Ubuntu/Debian** (khi build `.deb`/`.AppImage`):
+- **Rust** (`>= 1.85`, đã kiểm định `1.95.0`) + `clippy` · **Node.js** (`>= 20`, đã kiểm định `22.x`)
+- **Ubuntu/Debian** *(khi build bộ cài `.deb`/`.AppImage`)*:
   ```bash
   sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
   ```
 
 ### Kiểm thử toàn phần (0 phút GitHub Actions)
 ```bash
-cd /home/phong/EvoNet-EcoSystem/evonet-security/desktop
+cd desktop
 
-# 1. Rust Core (sec-core) & Tauri Native Shell (src-tauri)
+# 1. Rust Core (sec-core: 23 tests) & Tauri Native Shell (src-tauri: 9 tests)
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml
 
-# 2. Frontend Preact Zero-CDN (< 500 KB) & 23/23 IPC Contract Parity
+# 2. Preact UI TypeScript, 8/8 unit & 23/23 IPC parity tests, build Zero-CDN (< 500 KB)
 npm ci
 npm run typecheck
 npm test
@@ -47,20 +57,26 @@ npm run build
 
 ### Chạy phát triển & Đóng gói bộ cài đặt
 ```bash
-# Chạy chế độ phát triển (hot-reload UI + Rust Tauri)
+# Chạy chế độ phát triển (hot-reload UI + Tauri v2)
 npm run tauri:dev
 
-# Đóng gói gói cài Ubuntu .deb (thực tế ~4.37 MiB, binary release ~9.65 MiB)
+# Đóng gói Ubuntu .deb (thực đo 4.37 MiB; binary release 9.65 MiB)
 npx tauri build --bundles deb
 
-# Đóng gói đầy đủ cho HĐH hiện tại (Windows .msi/.exe, macOS .dmg, Ubuntu .deb/.AppImage)
+# Đóng gói đầy đủ cho HĐH hiện tại (.msi/.exe Windows, .dmg macOS, .deb/.AppImage Ubuntu)
 npm run tauri:build
 ```
 
 ---
 
-## 📊 Dung lượng & Tiêu chuẩn Kiểm định Thực tế
-- **Binary Release Rust (`evonet-security-desktop`)**: `9.65 MiB` (`< 15 MB`)
-- **Gói cài đặt Ubuntu `.deb`**: `4.37 MiB` (`< 15 MB`)
-- **Gói UI Preact Zero-CDN (`dist/assets`)**: `101.36 KiB` thô (`< 500 KB`, zero external CDN)
-- **Kiểm thử tự động**: `23/23` `sec-core` (bao gồm verify chéo **Python ↔ Rust `pqc-hybrid-v4`**) + `9/9` `src-tauri` + `8/8` Frontend & `23/23` IPC Parity PASS (`0` cảnh báo).
+## 📁 Cấu Trúc Thư Mục
+
+```text
+desktop/
+├── Cargo.toml                      # Workspace tối ưu dung lượng (opt-level="z", lto, strip)
+├── package.json & vite.config.ts   # Preact + TypeScript + Vite (127.0.0.1:1421, Zero-CDN)
+├── crates/sec-core/                # Lõi bảo mật Rust thuần (Verify-Only PQC, DLP, MCP, SBOM, Proxy, Purple, SOC)
+├── src-tauri/                      # Vỏ native Tauri v2 (System Tray 24/7, Autostart, OS Keychain, 23 IPC commands)
+├── src/                            # Giao diện Dark SOC 6 phân khu (App.tsx, components/*, lib/ipc.ts)
+└── scripts/run-tests.mjs           # Bộ kiểm thử UI & xác minh 23/23 IPC parity tự động
+```
