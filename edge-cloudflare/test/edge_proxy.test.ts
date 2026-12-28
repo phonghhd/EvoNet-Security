@@ -454,4 +454,60 @@ describe("EvoNet-Security Standalone Cloudflare Edge Reverse Proxy (Real SQLite 
     expect(upstreamMock).toHaveBeenCalledTimes(1);
     expect(validTsFetcher).toHaveBeenCalledTimes(1);
   });
+
+  it("6. GET / and GET /_evonet_sec serve CSP-nonced EvoNet-Security Web Hub by default; EDGE_UI_HOME=false proxies / to upstream", async () => {
+    const upstreamFetcher: typeof fetch = vi.fn(async (input: RequestInfo | URL) => {
+      return new Response(JSON.stringify({ upstream_home: true, url: String(input) }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    // Default (EDGE_UI_HOME="true"): GET / renders EvoNet-Security Edge Shield UI without touching upstream
+    const homeRes = await handleEdgeReverseProxy(
+      new Request(`${EDGE_BASE}/`, {
+        headers: { "CF-Connecting-IP": "198.51.100.88", "User-Agent": "Mozilla/5.0 Chrome/131.0" },
+      }),
+      env,
+      upstreamFetcher
+    );
+    expect(homeRes.status).toBe(200);
+    expect(homeRes.headers.get("Content-Type")).toContain("text/html");
+    expect(homeRes.headers.get("X-EvoNet-Edge-Shield")).toBe("v1");
+    expect(homeRes.headers.get("X-Frame-Options")).toBe("DENY");
+    expect(homeRes.headers.get("Content-Security-Policy")).toMatch(/script-src 'nonce-[A-Za-z0-9_-]+'/);
+    expect(upstreamFetcher).toHaveBeenCalledTimes(0);
+
+    const homeHtml = await homeRes.text();
+    expect(homeHtml).toContain("EvoNet-Security");
+    expect(homeHtml).toContain("AI Agent Hacking 24/7");
+    expect(homeHtml).toContain("/_evonet_sec/health");
+    expect(homeHtml).not.toContain(String(env.EVONET_SEC_ADMIN_TOKEN));
+    expect(homeHtml).not.toContain("upstream.evonet.test");
+
+    // GET /_evonet_sec ALWAYS serves the Security Hub even when EDGE_UI_HOME="false"
+    const hubRes = await handleEdgeReverseProxy(
+      new Request(`${EDGE_BASE}/_evonet_sec`, {
+        headers: { "CF-Connecting-IP": "198.51.100.88", "User-Agent": "Mozilla/5.0 Chrome/131.0" },
+      }),
+      { ...env, EDGE_UI_HOME: "false" } as Env,
+      upstreamFetcher
+    );
+    expect(hubRes.status).toBe(200);
+    expect(hubRes.headers.get("Content-Type")).toContain("text/html");
+    expect(upstreamFetcher).toHaveBeenCalledTimes(0);
+
+    // Pure Reverse Proxy mode (EDGE_UI_HOME="false"): GET / forwards transparently to UPSTREAM_ORIGIN
+    const proxiedHome = await handleEdgeReverseProxy(
+      new Request(`${EDGE_BASE}/`, {
+        headers: { "CF-Connecting-IP": "198.51.100.88", "User-Agent": "Mozilla/5.0 Chrome/131.0" },
+      }),
+      { ...env, EDGE_UI_HOME: "false" } as Env,
+      upstreamFetcher
+    );
+    expect(proxiedHome.status).toBe(200);
+    expect(upstreamFetcher).toHaveBeenCalledTimes(1);
+    const proxiedBody = await proxiedHome.json<{ upstream_home: boolean }>();
+    expect(proxiedBody.upstream_home).toBe(true);
+  });
 });

@@ -34,6 +34,7 @@
     }
   ],
   "vars": {
-    "AGENT_DEFENSE_ENABLED": "true"
+    "AGENT_DEFENSE_ENABLED": "true",
+    "EDGE_UI_HOME": "true"
   }
 }

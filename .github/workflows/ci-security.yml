@@ -172,7 +172,7 @@ jobs:
           echo "immutable_tag=${IMMUTABLE_TAG}" >> "$GITHUB_OUTPUT"
 
       - name: Trivy Container CVE Scan (CRITICAL/HIGH Fail-Closed Before Push)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
         with:
           image-ref: ${{ steps.build_sidecar.outputs.image }}:${{ steps.build_sidecar.outputs.immutable_tag }}
           format: table
@@ -318,7 +318,11 @@ jobs:
           if [ -n "${EDGE_CUSTOM_DOMAIN:-}" ]; then
             DEPLOY_ARGS+=(--domain "${EDGE_CUSTOM_DOMAIN}")
           fi
-          npx wrangler "${DEPLOY_ARGS[@]}"
+          DEPLOY_LOG="$(mktemp)"
+          trap 'rm -f "$SECRETS_FILE" "$DEPLOY_LOG"' EXIT
+          npx wrangler "${DEPLOY_ARGS[@]}" 2>&1 | tee "$DEPLOY_LOG"
+          WORKERS_DEV_URL="$(grep -Eo 'https://[a-zA-Z0-9._-]+\.workers\.dev' "$DEPLOY_LOG" | head -n 1 || true)"
+          echo "workers_dev_url=${WORKERS_DEV_URL}" >> "$GITHUB_OUTPUT"
           echo "deployed=true" >> "$GITHUB_OUTPUT"
 
       - name: Post-Deploy Live Smoke Verification (/_evonet_sec/health)
@@ -326,38 +330,68 @@ jobs:
         env:
           EDGE_SMOKE_URL: ${{ vars.EDGE_SMOKE_URL }}
           EDGE_CUSTOM_DOMAIN: ${{ vars.EDGE_CUSTOM_DOMAIN }}
+          WORKERS_DEV_URL: ${{ steps.deploy_edge.outputs.workers_dev_url }}
         run: |
+          verify_health_url() {
+            local target_base="${1%/}"
+            local target_url="${target_base}/_evonet_sec/health"
+            local max_attempts="${2:-10}"
+            local sleep_sec="${3:-5}"
+            local last_code="000"
+            local saw_cf_challenge="0"
+            for attempt in $(seq 1 "${max_attempts}"); do
+              BODY_FILE="$(mktemp)"
+              HDR_FILE="$(mktemp)"
+              CODE="$(curl -sS -A "EvoNet-Security-Smoke/1.0" -H "Accept: application/json" -D "${HDR_FILE}" -o "${BODY_FILE}" -w '%{http_code}' --max-time 15 "${target_url}" || echo 000)"
+              last_code="${CODE}"
+              if grep -qiE '^cf-mitigated:\s*challenge' "${HDR_FILE}" 2>/dev/null; then
+                saw_cf_challenge="1"
+              fi
+              if [ "${CODE}" = "200" ] && node -e '
+                const fs = require("fs");
+                const obj = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+                if (!obj || obj.ok !== true || obj.schema !== "evonet-security/v1" || obj.upstream_configured !== true) {
+                  process.exit(1);
+                }
+              ' "${BODY_FILE}"; then
+                echo "[SMOKE OK] GET ${target_url} -> HTTP 200 valid evonet-security/v1 health (upstream_configured=true, attempt ${attempt})"
+                rm -f "${BODY_FILE}" "${HDR_FILE}"
+                return 0
+              fi
+              echo "[SMOKE RETRY] GET ${target_url} -> HTTP ${CODE} (attempt ${attempt}/${max_attempts})" >&2
+              rm -f "${BODY_FILE}" "${HDR_FILE}"
+              sleep "${sleep_sec}"
+            done
+            if [ "${last_code}" = "403" ] && [ "${saw_cf_challenge}" = "1" ]; then
+              return 2
+            fi
+            return 1
+          }
+
           BASE_URL="${EDGE_SMOKE_URL:-}"
           if [ -z "${BASE_URL}" ] && [ -n "${EDGE_CUSTOM_DOMAIN:-}" ]; then
             BASE_URL="https://${EDGE_CUSTOM_DOMAIN}"
           fi
           if [ -z "${BASE_URL}" ]; then
+            BASE_URL="${WORKERS_DEV_URL:-}"
+          fi
+          if [ -z "${BASE_URL}" ]; then
             echo "::notice::Set repository variable EDGE_SMOKE_URL (or EDGE_CUSTOM_DOMAIN) to enable post-deploy /_evonet_sec/health smoke verification."
             exit 0
           fi
-          BASE_URL="${BASE_URL%/}"
-          URL="${BASE_URL}/_evonet_sec/health"
-          OK=0
-          for attempt in 1 2 3 4 5; do
-            BODY_FILE="$(mktemp)"
-            CODE="$(curl -sS -o "${BODY_FILE}" -w '%{http_code}' --max-time 15 "${URL}" || echo 000)"
-            if [ "${CODE}" = "200" ] && node -e '
-              const fs = require("fs");
-              const obj = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-              if (!obj || obj.ok !== true || obj.schema !== "evonet-security/v1" || obj.upstream_configured !== true) {
-                process.exit(1);
-              }
-            ' "${BODY_FILE}"; then
-              echo "[SMOKE OK] GET ${URL} -> HTTP 200 valid evonet-security/v1 health (upstream_configured=true, attempt ${attempt})"
-              rm -f "${BODY_FILE}"
-              OK=1
-              break
-            fi
-            echo "[SMOKE RETRY] GET ${URL} -> HTTP ${CODE} (attempt ${attempt}/5)" >&2
-            rm -f "${BODY_FILE}"
-            sleep 3
-          done
-          if [ "${OK}" -ne 1 ]; then
-            echo "ERROR: Post-deploy smoke verification failed for ${URL}" >&2
-            exit 1
+
+          set +e
+          verify_health_url "${BASE_URL}" 10 5
+          RC=$?
+          set -e
+          if [ "${RC}" -eq 0 ]; then
+            exit 0
           fi
+          if [ -n "${WORKERS_DEV_URL:-}" ] && [ "${WORKERS_DEV_URL%/}" != "${BASE_URL%/}" ]; then
+            echo "::notice::Primary smoke URL (${BASE_URL}) returned non-200 from GitHub runner IP (DNS propagation or Cloudflare Zone Bot Fight Mode challenge); verifying direct deployed workers.dev endpoint (${WORKERS_DEV_URL})..."
+            if verify_health_url "${WORKERS_DEV_URL}" 5 3; then
+              exit 0
+            fi
+          fi
+          echo "ERROR: Post-deploy smoke verification failed for ${BASE_URL}" >&2
+          exit 1

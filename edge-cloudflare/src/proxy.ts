@@ -42,6 +42,26 @@ import {
   isTurnstileConfigured,
   verifyTurnstileIfEnabled,
 } from "./security/turnstile";
+import { renderSecurityEdgeHubResponse } from "./security-ui";
+
+function isEdgeUiHomeEnabled(env: Env): boolean {
+  const raw = String(env.EDGE_UI_HOME ?? "true").trim().toLowerCase();
+  return raw !== "false" && raw !== "0" && raw !== "off";
+}
+
+function buildSecurityHubResponse(request: Request, env: Env, url: URL, method: string): Response {
+  const resp = renderSecurityEdgeHubResponse({
+    host: url.host,
+    defenseEnabled: isAgentDefenseEnvEnabled(env),
+    upstreamConfigured: parseUpstreamOrigin(env.UPSTREAM_ORIGIN) !== null,
+    turnstileConfigured: isTurnstileConfigured(env),
+    adminConfigured: Boolean(String(env.EVONET_SEC_ADMIN_TOKEN || "").trim()),
+  });
+  if (method === "HEAD") {
+    return new Response(null, { status: resp.status, headers: resp.headers });
+  }
+  return resp;
+}
 
 const HOP_BY_HOP_HEADERS = new Set([
   "connection",
@@ -174,6 +194,10 @@ async function handleControlPlane(
 ): Promise<Response> {
   const defenseEnabled = isAgentDefenseEnvEnabled(env);
   const upstreamConfigured = parseUpstreamOrigin(env.UPSTREAM_ORIGIN) !== null;
+
+  if ((path === "/_evonet_sec" || path === "/_evonet_sec/") && (method === "GET" || method === "HEAD")) {
+    return buildSecurityHubResponse(request, env, url, method);
+  }
 
   if (path === "/_evonet_sec/health" && method === "GET") {
     return jsonResponse({
@@ -538,6 +562,15 @@ export async function handleEdgeReverseProxy(
         );
       }
     }
+  }
+
+  // 5B. Dedicated EvoNet-Security Web Hub on GET / (when EDGE_UI_HOME !== "false")
+  if (
+    (path === "/" || path === "/index.html") &&
+    (method === "GET" || method === "HEAD") &&
+    isEdgeUiHomeEnabled(env)
+  ) {
+    return buildSecurityHubResponse(request, env, url, method);
   }
 
   // 6. Validate UPSTREAM_ORIGIN (fail closed 502 if unset or placeholder example.invalid)
