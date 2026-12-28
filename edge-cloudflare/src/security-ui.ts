@@ -1,15 +1,14 @@
 /**
- * Zero-CDN, CSP-Nonced Dark SOC Web Hub & Live Edge Admin Console (`evonet-security/v1`).
+ * Zero-CDN, CSP-Nonced Dark SOC Web Hub & Separate Admin Console (`evonet-security/v1`).
  *
- * Served on `GET /_evonet_sec` (always) and `GET /` when `EDGE_UI_HOME !== "false"`,
- * so visiting `https://security.evonetai.cloud` displays a dedicated EvoNet-Security
- * Edge Shield status & interactive SOC console rather than exposing an upstream app's homepage.
+ * - `GET /` (when `EDGE_UI_HOME !== "false"`) & `GET /_evonet_sec`: Clean public EvoNet-Security
+ *   product landing & live public health status (ZERO admin inputs, ZERO internal status clutter).
+ * - `GET /_evonet_sec/console`: Dedicated unlisted Admin SOC Console (token kept strictly in RAM).
  *
  * Security invariants:
  * - Zero external CDN fonts, scripts, or stylesheets
  * - Fresh per-request CSPRNG CSP nonce (`script-src 'nonce-...'`)
  * - Never embeds secrets, admin tokens, or UPSTREAM_ORIGIN into rendered HTML
- * - Admin token entered in the SOC panel stays strictly in JS memory (never localStorage/cookies)
  */
 
 import { EVONET_SECURITY_SCHEMA } from "./security/contracts";
@@ -41,29 +40,7 @@ export interface SecurityHubRenderOptions {
   adminConfigured: boolean;
 }
 
-export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): Response {
-  const nonce = generateCspNonce();
-  const safeHost = escapeHtml(opts.host || "security.evonetai.cloud");
-  const defenseBadge = opts.defenseEnabled
-    ? `<span class="pill ok">● ACTIVE 24/7</span>`
-    : `<span class="pill warn">● STANDBY</span>`;
-  const upstreamBadge = opts.upstreamConfigured
-    ? `<span class="pill ok">Encrypted Origin Linked</span>`
-    : `<span class="pill warn">Origin Unconfigured</span>`;
-  const turnstileBadge = opts.turnstileConfigured
-    ? `<span class="pill ok">Turnstile Fail-Closed ON</span>`
-    : `<span class="pill muted">Turnstile Optional</span>`;
-  const adminBadge = opts.adminConfigured
-    ? `<span class="pill ok">Admin Control Plane Ready</span>`
-    : `<span class="pill warn">Admin Locked (401)</span>`;
-
-  const html = `<!DOCTYPE html>
-<html lang="vi">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>EvoNet-Security — AI Edge Shield &amp; SOC Hub</title>
-  <style>
+const SHARED_CSS = `
     :root {
       --bg: #070c16;
       --bg2: #0d1526;
@@ -73,8 +50,6 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
       --muted: #94a3b8;
       --emerald: #10b981;
       --cyan: #06b6d4;
-      --amber: #f59e0b;
-      --red: #ef4444;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
@@ -108,6 +83,8 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
       font-weight: 700;
       font-size: 1.08rem;
       letter-spacing: -0.01em;
+      color: var(--text);
+      text-decoration: none;
     }
     .brand-mark {
       width: 32px;
@@ -135,37 +112,15 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
     .container {
       max-width: 1120px;
       margin: 0 auto;
-      padding: 36px 20px 64px;
+      padding: 42px 20px 64px;
     }
     .hero {
       text-align: center;
-      margin-bottom: 34px;
+      margin-bottom: 38px;
     }
-    .badge-row {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 8px;
-      margin-bottom: 18px;
-    }
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 5px 12px;
-      border-radius: 999px;
-      font-size: 0.78rem;
-      font-weight: 600;
-      border: 1px solid var(--border);
-      background: rgba(15, 23, 42, 0.75);
-      font-family: var(--mono);
-    }
-    .pill.ok { color: #34d399; border-color: rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.1); }
-    .pill.warn { color: #fbbf24; border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.1); }
-    .pill.muted { color: var(--muted); }
     h1 {
-      margin: 0 0 12px;
-      font-size: clamp(1.9rem, 3.8vw, 2.9rem);
+      margin: 0 0 14px;
+      font-size: clamp(1.95rem, 3.8vw, 2.95rem);
       line-height: 1.18;
       letter-spacing: -0.025em;
     }
@@ -177,7 +132,7 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
     }
     .subtitle {
       max-width: 760px;
-      margin: 0 auto 24px;
+      margin: 0 auto 26px;
       color: var(--muted);
       font-size: 1rem;
     }
@@ -248,10 +203,10 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
       border: 1px solid var(--border);
       color: #cbd5e1;
     }
-    .soc-panel {
+    .status-panel {
       margin-top: 24px;
     }
-    .soc-controls {
+    .controls {
       display: flex;
       flex-wrap: wrap;
       gap: 10px;
@@ -291,17 +246,45 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
       font-size: 0.82rem;
     }
     .footer a { color: #38bdf8; text-decoration: none; }
-  </style>
+`;
+
+function htmlResponse(html: string, nonce: string): Response {
+  return new Response(html, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Referrer-Policy": "no-referrer",
+      "X-EvoNet-Edge-Shield": "v1",
+      "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    },
+  });
+}
+
+/** Clean public EvoNet-Security landing & live public status page (zero admin inputs). */
+export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): Response {
+  const nonce = generateCspNonce();
+  const safeHost = escapeHtml(opts.host || "security.evonetai.cloud");
+
+  const html = `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EvoNet-Security — Lá Chắn Phòng Thủ AI Agent Hacking</title>
+  <style>${SHARED_CSS}</style>
 </head>
 <body>
   <header class="nav">
-    <div class="brand">
+    <a class="brand" href="/">
       <div class="brand-mark">ES</div>
-      <span>EvoNet-Security <span style="color:var(--muted);font-weight:500;">Edge Shield</span></span>
-    </div>
+      <span>EvoNet-Security</span>
+    </a>
     <nav class="nav-links">
       <a href="https://github.com/phonghhd/EvoNet-Security" target="_blank" rel="noopener">GitHub Open-Core</a>
-      <a href="https://github.com/phonghhd/EvoNet-Security/releases" target="_blank" rel="noopener">Tải Desktop App</a>
+      <a href="https://github.com/phonghhd/EvoNet-Security/releases" target="_blank" rel="noopener">Tải Security cho Desktop</a>
       <a href="https://portal.evonetai.cloud" target="_blank" rel="noopener">EvoNet Portal</a>
       <a href="https://github.com/phonghhd/EvoNet-Studio" target="_blank" rel="noopener">EvoNet-Studio</a>
     </nav>
@@ -309,21 +292,14 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
 
   <main class="container">
     <section class="hero">
-      <div class="badge-row">
-        ${defenseBadge}
-        ${upstreamBadge}
-        ${turnstileBadge}
-        ${adminBadge}
-        <span class="pill muted">${EVONET_SECURITY_SCHEMA} · ${safeHost}</span>
-      </div>
       <h1>Lá Chắn Phòng Thủ <span class="grad">AI Agent Hacking 24/7</span></h1>
       <p class="subtitle">
-        Nút bảo mật biên toàn cầu của hệ sinh thái <strong>EvoNet AI</strong> (Cloudflare Workers + Sharded SQLite Durable Objects).
+        Nền tảng bảo mật AI mã nguồn mở của hệ sinh thái <strong>EvoNet AI</strong> (Cloudflare Edge + Sidecar + Desktop App).
         Chặn AI Scanner, bẫy Canary/Tarpit, bảo vệ MCP &amp; DLP Nghị định 13 và đồng bộ bản quyền hậu lượng tử <strong>PQC FIPS 204</strong>.
       </p>
       <div class="cta-row">
         <a class="btn primary" href="https://github.com/phonghhd/EvoNet-Security/releases" target="_blank" rel="noopener">
-          ⬇ Tải EvoNet Security Desktop (&lt; 15 MB)
+          ⬇ Tải Security cho Desktop (&lt; 15 MB)
         </a>
         <a class="btn" href="https://portal.evonetai.cloud/#pricing" target="_blank" rel="noopener">
           🔑 Nâng cấp 1-License Pro / Enterprise
@@ -337,11 +313,11 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
     <section class="grid">
       <article class="card">
         <h3>☁️ 1. Cloudflare Edge Shield</h3>
-        <p>Sharded SQLite <code>AgentDefenseDO</code> tách biệt theo từng tác nhân, bẫy Canary 0% rò rỉ về origin, leo thang 429 Tarpit → 403 Block và giấu kín <code>UPSTREAM_ORIGIN</code> bằng Secret mã hóa.</p>
+        <p>Sharded SQLite <code>AgentDefenseDO</code> tách biệt theo từng tác nhân, bẫy Canary 0% rò rỉ về máy chủ gốc, leo thang 429 Tarpit → 403 Block và mã hóa kín origin.</p>
         <div class="tag-list">
           <span class="tag">Smart Placement</span>
           <span class="tag">Canary Honeypot</span>
-          <span class="tag">Turnstile Fail-Closed</span>
+          <span class="tag">SQLite Durable Objects</span>
         </div>
       </article>
       <article class="card">
@@ -354,8 +330,8 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
         </div>
       </article>
       <article class="card">
-        <h3>💻 3. Security Desktop (Win / Mac / Ubuntu)</h3>
-        <p>Ứng dụng native <strong>Tauri v2 + Rust (&lt; 15 MB)</strong> chạy ngầm System Tray 24/7: Local AI/MCP Firewall (<code>127.0.0.1:8090</code>), MCP Config Auditor, DLP Nghị định 13 và 1-Click Purple-Team.</p>
+        <h3>💻 3. EvoNet Security cho Desktop</h3>
+        <p>Ứng dụng bản địa <strong>Tauri v2 + Rust (&lt; 15 MB)</strong> chạy ngầm System Tray trên Windows, macOS &amp; Ubuntu: Local AI/MCP Firewall (<code>127.0.0.1:8090</code>), MCP Auditor, DLP Nghị định 13 và Purple-Team.</p>
         <div class="tag-list">
           <span class="tag">Windows .msi</span>
           <span class="tag">macOS .dmg</span>
@@ -364,17 +340,13 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
       </article>
     </section>
 
-    <section class="card soc-panel">
-      <h2>🛰️ Live Edge Telemetry &amp; SOC Control Plane</h2>
-      <p>Kiểm tra sức khỏe nút Edge trực tiếp hoặc nhập <code>EVONET_SEC_ADMIN_TOKEN</code> để xem/quản trị chính sách (token chỉ giữ tạm trong RAM trình duyệt, không lưu ổ đĩa).</p>
-      <div class="soc-controls">
-        <button id="btn-health" class="btn primary" type="button">Kiểm tra /_evonet_sec/health</button>
-        <input id="admin-token" type="password" placeholder="Nhập EVONET_SEC_ADMIN_TOKEN (tùy chọn cho Admin)..." autocomplete="off" />
-        <button id="btn-status" class="btn" type="button">Xem Admin Status &amp; Policy</button>
-        <input id="actor-hash" type="text" placeholder="actor_hash cần mở khóa (tùy chọn)..." autocomplete="off" />
-        <button id="btn-reset" class="btn" type="button">Reset Actor</button>
+    <section class="card status-panel">
+      <h2>🛰️ Trạng Thái Nút Bảo Mật Trực Tuyến (${safeHost})</h2>
+      <p>Kiểm tra nhanh trạng thái hoạt động công khai của nút biên <code>evonet-security-edge</code> theo thời gian thực.</p>
+      <div class="controls">
+        <button id="btn-health" class="btn primary" type="button">Kiểm tra sức khỏe hệ thống</button>
       </div>
-      <pre id="soc-output">// Bấm "Kiểm tra /_evonet_sec/health" để xác minh nút Edge trực tiếp...</pre>
+      <pre id="health-output">// Đang kiểm tra trạng thái nút biên...</pre>
     </section>
 
     <footer class="footer">
@@ -385,13 +357,75 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
 
   <script nonce="${nonce}">
     (function () {
+      const out = document.getElementById("health-output");
+      async function checkHealth() {
+        const t0 = performance.now();
+        try {
+          const res = await fetch("/_evonet_sec/health", { method: "GET" });
+          const ms = Math.round(performance.now() - t0);
+          let body;
+          try { body = await res.json(); } catch { body = { raw: await res.text() }; }
+          out.textContent = "GET /_evonet_sec/health -> HTTP " + res.status + " (" + ms + " ms)\\n" + JSON.stringify(body, null, 2);
+        } catch (err) {
+          out.textContent = "Không thể kết nối: " + String(err);
+        }
+      }
+      document.getElementById("btn-health").addEventListener("click", checkHealth);
+      checkHealth();
+    })();
+  </script>
+</body>
+</html>`;
+
+  return htmlResponse(html, nonce);
+}
+
+/** Dedicated unlisted Admin SOC Console at `GET /_evonet_sec/console` (never linked on public `/`). */
+export function renderSecurityAdminConsoleResponse(opts: SecurityHubRenderOptions): Response {
+  const nonce = generateCspNonce();
+  const safeHost = escapeHtml(opts.host || "security.evonetai.cloud");
+
+  const html = `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EvoNet-Security — SOC Admin Console</title>
+  <style>${SHARED_CSS}</style>
+</head>
+<body>
+  <header class="nav">
+    <a class="brand" href="/">
+      <div class="brand-mark">ES</div>
+      <span>EvoNet-Security <span style="color:var(--muted);font-weight:500;">SOC Admin Console</span></span>
+    </a>
+    <nav class="nav-links">
+      <a href="/">Trang chủ</a>
+      <a href="/_evonet_sec/health">Health JSON</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <h2>🔐 Quản Trị Chính Sách Edge Shield (${safeHost})</h2>
+      <p>Nhập <code>EVONET_SEC_ADMIN_TOKEN</code> để kiểm tra chính sách phòng thủ hoặc gỡ khóa <code>actor_hash</code>. Token chỉ giữ tạm trong RAM trình duyệt và tuyệt đối không lưu ổ đĩa.</p>
+      <div class="controls">
+        <input id="admin-token" type="password" placeholder="EVONET_SEC_ADMIN_TOKEN..." autocomplete="off" />
+        <button id="btn-status" class="btn primary" type="button">Xem Admin Status &amp; Policy</button>
+      </div>
+      <div class="controls">
+        <input id="actor-hash" type="text" placeholder="actor_hash (64 ký tự hex)..." autocomplete="off" />
+        <button id="btn-reset" class="btn" type="button">Reset Actor</button>
+      </div>
+      <pre id="soc-output">// Chờ thao tác quản trị viên...</pre>
+    </section>
+  </main>
+
+  <script nonce="${nonce}">
+    (function () {
       const out = document.getElementById("soc-output");
       const tokInput = document.getElementById("admin-token");
       const actorInput = document.getElementById("actor-hash");
-
-      function render(label, status, ms, data) {
-        out.textContent = label + " -> HTTP " + status + " (" + ms + " ms)\\n" + JSON.stringify(data, null, 2);
-      }
 
       async function callJson(path, opts) {
         const t0 = performance.now();
@@ -400,22 +434,15 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
           const ms = Math.round(performance.now() - t0);
           let body;
           try { body = await res.json(); } catch { body = { raw: await res.text() }; }
-          render((opts && opts.method ? opts.method : "GET") + " " + path, res.status, ms, body);
+          out.textContent = (opts && opts.method ? opts.method : "GET") + " " + path + " -> HTTP " + res.status + " (" + ms + " ms)\\n" + JSON.stringify(body, null, 2);
         } catch (err) {
           out.textContent = "Request failed: " + String(err);
         }
       }
 
-      document.getElementById("btn-health").addEventListener("click", function () {
-        callJson("/_evonet_sec/health", { method: "GET" });
-      });
-
       document.getElementById("btn-status").addEventListener("click", function () {
         const token = (tokInput.value || "").trim();
-        if (!token) {
-          out.textContent = "Vui lòng nhập EVONET_SEC_ADMIN_TOKEN để gọi /_evonet_sec/admin/status.";
-          return;
-        }
+        if (!token) { out.textContent = "Vui lòng nhập EVONET_SEC_ADMIN_TOKEN."; return; }
         const ah = (actorInput.value || "").trim();
         const q = ah ? ("?actor_hash=" + encodeURIComponent(ah)) : "";
         callJson("/_evonet_sec/admin/status" + q, {
@@ -427,37 +454,17 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
       document.getElementById("btn-reset").addEventListener("click", function () {
         const token = (tokInput.value || "").trim();
         const ah = (actorInput.value || "").trim();
-        if (!token || !ah) {
-          out.textContent = "Cần nhập cả EVONET_SEC_ADMIN_TOKEN và actor_hash để gỡ khóa tác nhân.";
-          return;
-        }
+        if (!token || !ah) { out.textContent = "Cần nhập cả EVONET_SEC_ADMIN_TOKEN và actor_hash."; return; }
         callJson("/_evonet_sec/admin/reset-actor", {
           method: "POST",
-          headers: {
-            "X-EvoNet-Security-Token": token,
-            "Content-Type": "application/json"
-          },
+          headers: { "X-EvoNet-Security-Token": token, "Content-Type": "application/json" },
           body: JSON.stringify({ actor_hash: ah })
         });
       });
-
-      // Auto-run live public health check on load
-      callJson("/_evonet_sec/health", { method: "GET" });
     })();
   </script>
 </body>
 </html>`;
 
-  return new Response(html, {
-    status: 200,
-    headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-      "X-Frame-Options": "DENY",
-      "Referrer-Policy": "no-referrer",
-      "X-EvoNet-Edge-Shield": "v1",
-      "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
-    },
-  });
+  return htmlResponse(html, nonce);
 }

@@ -34,7 +34,7 @@ ENV EVONET_TRUST_PROXY="true"
 RUN apt-get update && \
     apt-get upgrade -y --no-install-recommends && \
     rm -rf /var/lib/apt/lists/* && \
-    python3 -m pip install --no-cache-dir --upgrade pip
+    python3 -m pip install --no-cache-dir --upgrade pip "setuptools>=78.1.1" wheel
 
 COPY --from=builder /wheels /tmp/wheels
 

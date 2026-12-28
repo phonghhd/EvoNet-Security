@@ -42,21 +42,33 @@ import {
   isTurnstileConfigured,
   verifyTurnstileIfEnabled,
 } from "./security/turnstile";
-import { renderSecurityEdgeHubResponse } from "./security-ui";
+import {
+  renderSecurityAdminConsoleResponse,
+  renderSecurityEdgeHubResponse,
+} from "./security-ui";
 
 function isEdgeUiHomeEnabled(env: Env): boolean {
   const raw = String(env.EDGE_UI_HOME ?? "true").trim().toLowerCase();
   return raw !== "false" && raw !== "0" && raw !== "off";
 }
 
-function buildSecurityHubResponse(request: Request, env: Env, url: URL, method: string): Response {
-  const resp = renderSecurityEdgeHubResponse({
+function buildSecurityHubResponse(
+  _request: Request,
+  env: Env,
+  url: URL,
+  method: string,
+  adminConsole = false
+): Response {
+  const opts = {
     host: url.host,
     defenseEnabled: isAgentDefenseEnvEnabled(env),
     upstreamConfigured: parseUpstreamOrigin(env.UPSTREAM_ORIGIN) !== null,
     turnstileConfigured: isTurnstileConfigured(env),
     adminConfigured: Boolean(String(env.EVONET_SEC_ADMIN_TOKEN || "").trim()),
-  });
+  };
+  const resp = adminConsole
+    ? renderSecurityAdminConsoleResponse(opts)
+    : renderSecurityEdgeHubResponse(opts);
   if (method === "HEAD") {
     return new Response(null, { status: resp.status, headers: resp.headers });
   }
@@ -196,7 +208,11 @@ async function handleControlPlane(
   const upstreamConfigured = parseUpstreamOrigin(env.UPSTREAM_ORIGIN) !== null;
 
   if ((path === "/_evonet_sec" || path === "/_evonet_sec/") && (method === "GET" || method === "HEAD")) {
-    return buildSecurityHubResponse(request, env, url, method);
+    return buildSecurityHubResponse(request, env, url, method, false);
+  }
+
+  if ((path === "/_evonet_sec/console" || path === "/_evonet_sec/console/") && (method === "GET" || method === "HEAD")) {
+    return buildSecurityHubResponse(request, env, url, method, true);
   }
 
   if (path === "/_evonet_sec/health" && method === "GET") {

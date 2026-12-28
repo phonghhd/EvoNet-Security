@@ -480,10 +480,29 @@ describe("EvoNet-Security Standalone Cloudflare Edge Reverse Proxy (Real SQLite 
 
     const homeHtml = await homeRes.text();
     expect(homeHtml).toContain("EvoNet-Security");
-    expect(homeHtml).toContain("AI Agent Hacking 24/7");
+    expect(homeHtml).toContain("Tải Security cho Desktop");
     expect(homeHtml).toContain("/_evonet_sec/health");
+    expect(homeHtml).not.toContain("ACTIVE 24/7");
+    expect(homeHtml).not.toContain("Turnstile Optional");
+    expect(homeHtml).not.toContain("EVONET_SEC_ADMIN_TOKEN");
+    expect(homeHtml).not.toContain("Reset Actor");
     expect(homeHtml).not.toContain(String(env.EVONET_SEC_ADMIN_TOKEN));
     expect(homeHtml).not.toContain("upstream.evonet.test");
+
+    // Dedicated unlisted Admin SOC Console lives strictly at GET /_evonet_sec/console
+    const consoleRes = await handleEdgeReverseProxy(
+      new Request(`${EDGE_BASE}/_evonet_sec/console`, {
+        headers: { "CF-Connecting-IP": "198.51.100.88", "User-Agent": "Mozilla/5.0 Chrome/131.0" },
+      }),
+      env,
+      upstreamFetcher
+    );
+    expect(consoleRes.status).toBe(200);
+    expect(consoleRes.headers.get("Content-Type")).toContain("text/html");
+    const consoleHtml = await consoleRes.text();
+    expect(consoleHtml).toContain("SOC Admin Console");
+    expect(consoleHtml).not.toContain(String(env.EVONET_SEC_ADMIN_TOKEN));
+    expect(upstreamFetcher).toHaveBeenCalledTimes(0);
 
     // GET /_evonet_sec ALWAYS serves the Security Hub even when EDGE_UI_HOME="false"
     const hubRes = await handleEdgeReverseProxy(
