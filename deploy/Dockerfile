@@ -18,7 +18,7 @@ COPY pyproject.toml README.md ./
 COPY evonet_security ./evonet_security
 COPY contracts ./contracts
 
-RUN python3 -m pip install --no-cache-dir --upgrade pip wheel && \
+RUN python3 -m pip install --no-cache-dir --upgrade pip "setuptools>=78.1.1" wheel && \
     python3 -m pip wheel --no-cache-dir --wheel-dir /wheels .
 
 FROM ${BASE_IMAGE} AS runtime
@@ -31,15 +31,15 @@ ENV EVONET_UPSTREAM_URL="http://evonet-studio:8080"
 ENV EVONET_LICENSE_FILE="/app/license/license.key"
 ENV EVONET_TRUST_PROXY="true"
 
+COPY --from=builder /wheels /tmp/wheels
+
 RUN apt-get update && \
     apt-get upgrade -y --no-install-recommends && \
     rm -rf /var/lib/apt/lists/* && \
-    python3 -m pip install --no-cache-dir --upgrade pip "setuptools>=78.1.1" wheel
-
-COPY --from=builder /wheels /tmp/wheels
-
-RUN python3 -m pip install --no-cache-dir --no-index --find-links=/tmp/wheels evonet-security && \
-    rm -rf /tmp/wheels
+    python3 -m pip install --no-cache-dir --no-index --find-links=/tmp/wheels evonet-security && \
+    rm -rf /tmp/wheels && \
+    (python3 -m pip uninstall -y setuptools wheel pip || true) && \
+    find /usr \( -iname "*setuptools*" -o -name "ensurepip" \) -prune -exec rm -rf {} +
 
 RUN (getent group 1000 >/dev/null || groupadd -g 1000 evonet) && \
     (id -u 1000 >/dev/null 2>&1 || useradd -m -u 1000 -g 1000 -s /usr/sbin/nologin evonet) && \
