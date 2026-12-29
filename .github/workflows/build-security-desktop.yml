@@ -434,7 +434,7 @@ jobs:
                 exit 1
               fi
             fi
-          done < <(find src-tauri/target -path "*/release/bundle/*" -type f \( -name "*.msi" -o -name "*.exe" -o -name "*.dmg" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" -o -name "*.tar.gz" -o -name "*.sig" -o -name "*.nsis.zip" -o -name "*.msi.zip" \) ! -name "control.tar.gz" ! -name "data.tar.gz" -print0)
+          done < <(find src-tauri/target -path "*/release/bundle/*" -type f \( -name "*.msi" -o -name "*.exe" -o -name "*.dmg" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" -o -name "*.tar.gz" -o -name "*.sig" -o -name "*.nsis.zip" -o -name "*.msi.zip" \) ! -name "control.tar.gz" ! -name "data.tar.gz" ! -name "linuxdeploy*" ! -name "appimagetool*" -print0)
           if [ "$FOUND" -eq 0 ]; then
             echo "ERROR: No installer artifact found under src-tauri/target/*/release/bundle/"
             exit 1

@@ -157,8 +157,28 @@ pub fn run() {
             MacosLauncher::LaunchAgent,
             Some(vec!["--minimized"]),
         ))
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            // Register auto-updater plugin only when `plugins.updater` is configured in bundle
+            // (unsigned builds omit `tauri.updater.conf.json` and must boot cleanly without failing).
+            if app
+                .config()
+                .plugins
+                .0
+                .get("updater")
+                .and_then(|v| v.as_object())
+                .is_some()
+            {
+                if let Err(err) = app
+                    .handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())
+                {
+                    eprintln!(
+                        "[EvoNet Security] Cảnh báo khởi tạo updater plugin (bỏ qua): {}",
+                        err
+                    );
+                }
+            }
+
             let state: SharedAppState = Arc::new(AppState::init());
             app.manage(Arc::clone(&state));
 

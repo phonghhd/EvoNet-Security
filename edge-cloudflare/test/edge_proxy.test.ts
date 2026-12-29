@@ -736,6 +736,36 @@ describe("EvoNet-Security Standalone Cloudflare Edge Reverse Proxy (Real SQLite 
     expect(rel.tag_name).toBe("desktop-v0.1.0");
     expect(rel.assets.map((a) => a.platform)).toEqual(["windows", "macos", "linux_deb", "checksums"]);
 
+    // 403 GitHub API rate-limit falls back cleanly to releases/latest redirect + expanded_assets HTML
+    const rateLimitedGh: typeof fetch = vi.fn(async (input) => {
+      const u = String(input);
+      if (u.includes("api.github.com")) return new Response("rate limited", { status: 403 });
+      if (u.endsWith("/releases/latest")) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: "https://github.com/phonghhd/EvoNet-Security/releases/tag/desktop-v0.1.0" },
+        });
+      }
+      if (u.includes("/releases/expanded_assets/desktop-v0.1.0")) {
+        return new Response(
+          '<a href="/phonghhd/EvoNet-Security/releases/download/desktop-v0.1.0/EvoNet.Security_0.1.0_amd64.deb">deb</a>' +
+            '<a href="/phonghhd/EvoNet-Security/releases/download/desktop-v0.1.0/linuxdeploy-x86_64.AppImage">skip</a>' +
+            '<a href="/phonghhd/EvoNet-Security/releases/download/desktop-v0.1.0/EvoNet.Security_0.1.0_x64_en-US.msi">msi</a>',
+          { status: 200, headers: { "Content-Type": "text/html" } }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    });
+    const htmlRel = await fetchPublicDesktopReleases(
+      "https://api.github.com/repos/phonghhd/EvoNet-Security/releases/latest",
+      rateLimitedGh,
+      true
+    );
+    expect(htmlRel.ok).toBe(true);
+    expect(htmlRel.has_release).toBe(true);
+    expect(htmlRel.tag_name).toBe("desktop-v0.1.0");
+    expect(htmlRel.assets.map((a) => a.platform)).toEqual(["linux_deb", "other", "windows"]);
+
     // 404 before first release returns clean has_release=false
     const notFoundGh: typeof fetch = vi.fn(async () => new Response("not found", { status: 404 }));
     const emptyRel = await fetchPublicDesktopReleases("https://api.github.com/repos/test/releases/latest", notFoundGh, true);

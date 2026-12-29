@@ -1289,25 +1289,29 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
           for (const a of rel.assets || []) {
             if (!byPlat[a.platform]) byPlat[a.platform] = a;
           }
+          function labelWithSize(base, bytes) {
+            const sz = fmtBytes(bytes);
+            return sz ? base + " (" + sz + ")" : base;
+          }
           if (byPlat.windows) {
             const link = document.getElementById("dl-link-windows");
             link.href = byPlat.windows.download_url;
-            link.textContent = "⬇ Tải Windows (" + fmtBytes(byPlat.windows.size_bytes) + ")";
+            link.textContent = labelWithSize("⬇ Tải Windows", byPlat.windows.size_bytes);
           }
           if (byPlat.macos) {
             const link = document.getElementById("dl-link-macos");
             link.href = byPlat.macos.download_url;
-            link.textContent = "⬇ Tải macOS (" + fmtBytes(byPlat.macos.size_bytes) + ")";
+            link.textContent = labelWithSize("⬇ Tải macOS", byPlat.macos.size_bytes);
           }
           if (byPlat.linux_deb) {
             const link = document.getElementById("dl-link-linux-deb");
             link.href = byPlat.linux_deb.download_url;
-            link.textContent = "⬇ Tải .deb (" + fmtBytes(byPlat.linux_deb.size_bytes) + ")";
+            link.textContent = labelWithSize("⬇ Tải .deb Ubuntu", byPlat.linux_deb.size_bytes);
           }
           if (byPlat.linux_appimage) {
             const link = document.getElementById("dl-link-linux-appimage");
             link.href = byPlat.linux_appimage.download_url;
-            link.textContent = "AppImage (" + fmtBytes(byPlat.linux_appimage.size_bytes) + ")";
+            link.textContent = labelWithSize("AppImage", byPlat.linux_appimage.size_bytes);
           }
         } catch {
           metaBar.textContent = "Xem danh sách bộ cài đặt trực tiếp trên GitHub Releases.";

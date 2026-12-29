@@ -615,6 +615,7 @@ export async function fetchPublicThreatIntelSummary(
 
 function classifyReleaseAsset(name: string): ReleaseAssetItem["platform"] {
   const lower = name.toLowerCase();
+  if (lower.startsWith("linuxdeploy") || lower.startsWith("appimagetool")) return "other";
   if (lower.endsWith(".msi") || lower.endsWith(".exe")) return "windows";
   if (lower.endsWith(".dmg")) return "macos";
   if (lower.endsWith(".deb")) return "linux_deb";
@@ -622,6 +623,72 @@ function classifyReleaseAsset(name: string): ReleaseAssetItem["platform"] {
   if (lower.includes("sha256sums")) return "checksums";
   if (lower.endsWith(".cdx.json")) return "sbom";
   return "other";
+}
+
+function parseRepoSlugFromReleasesApiUrl(apiUrl: string): string | null {
+  const m = apiUrl.match(/api\.github\.com\/repos\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/releases/i);
+  return m ? m[1] : null;
+}
+
+async function fetchReleasesViaGitHubHtmlFallback(
+  repoSlug: string,
+  fetcher: typeof fetch
+): Promise<PublicDesktopReleaseSummary | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), UPSTREAM_FETCH_TIMEOUT_MS);
+  try {
+    const latestUrl = `https://github.com/${repoSlug}/releases/latest`;
+    const headResp = await fetcher(latestUrl, {
+      method: "GET",
+      redirect: "manual",
+      headers: { "User-Agent": "EvoNet-Security-Edge/1.0" },
+      signal: controller.signal,
+    });
+    const loc = headResp.headers.get("Location") || headResp.url || "";
+    const tagMatch = loc.match(/\/releases\/tag\/([^/?#]+)/);
+    if (!tagMatch) return null;
+    const tagName = decodeURIComponent(tagMatch[1]);
+    const expandedUrl = `https://github.com/${repoSlug}/releases/expanded_assets/${encodeURIComponent(tagName)}`;
+    const htmlResp = await fetcher(expandedUrl, {
+      method: "GET",
+      headers: { "User-Agent": "EvoNet-Security-Edge/1.0", Accept: "text/html" },
+      signal: controller.signal,
+    });
+    if (!htmlResp.ok) return null;
+    const html = await htmlResp.text();
+    const seen = new Set<string>();
+    const assets: ReleaseAssetItem[] = [];
+    const linkRe = new RegExp(`/${repoSlug.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\$&")}/releases/download/[^"'\\s<>]+`, "g");
+    for (const match of html.matchAll(linkRe)) {
+      const relPath = match[0];
+      if (seen.has(relPath)) continue;
+      seen.add(relPath);
+      const rawName = relPath.split("/").pop() || "";
+      const name = decodeURIComponent(rawName);
+      if (!name) continue;
+      assets.push({
+        name,
+        platform: classifyReleaseAsset(name),
+        size_bytes: 0,
+        download_url: `https://github.com${relPath}`,
+      });
+      if (assets.length >= 20) break;
+    }
+    return {
+      ok: true,
+      schema: EVONET_SECURITY_SCHEMA,
+      has_release: true,
+      tag_name: tagName,
+      name: `EvoNet Security Desktop ${tagName}`,
+      published_at: null,
+      html_url: `https://github.com/${repoSlug}/releases/tag/${encodeURIComponent(tagName)}`,
+      assets,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function fetchPublicDesktopReleases(
@@ -657,6 +724,16 @@ export async function fetchPublicDesktopReleases(
       signal: controller.signal,
     });
     if (!resp.ok) {
+      // GitHub REST API rate-limits shared Cloudflare Workers IPs (403); fall back cleanly
+      // to GitHub's unthrottled releases/latest redirect + expanded_assets fragment.
+      const slug = parseRepoSlugFromReleasesApiUrl(apiUrl);
+      if (slug && (resp.status === 403 || resp.status === 429 || resp.status >= 500)) {
+        const htmlFallback = await fetchReleasesViaGitHubHtmlFallback(slug, fetcher);
+        if (htmlFallback) {
+          releasesCache = { data: htmlFallback, fetchedAtMs: now };
+          return htmlFallback;
+        }
+      }
       releasesCache = { data: emptyResult, fetchedAtMs: now };
       return emptyResult;
     }
