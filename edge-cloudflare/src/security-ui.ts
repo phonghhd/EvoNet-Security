@@ -270,6 +270,20 @@ const SHARED_CSS = `
     .badge.warn { color: #fbbf24; border-color: rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.12); }
     .badge.crit { color: #f87171; border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.14); }
     .badge.info { color: #38bdf8; border-color: rgba(56, 189, 248, 0.4); background: rgba(56, 189, 248, 0.12); }
+    .demo-banner {
+      padding: 9px 12px;
+      border-radius: 9px;
+      margin: 0 0 10px;
+      font-size: 0.83rem;
+      border: 1px solid rgba(56, 189, 248, 0.34);
+      background: rgba(56, 189, 248, 0.1);
+      color: #bae6fd;
+    }
+    .demo-banner.warn {
+      border-color: rgba(245, 158, 11, 0.42);
+      background: rgba(245, 158, 11, 0.12);
+      color: #fde68a;
+    }
     .controls {
       display: flex;
       flex-wrap: wrap;
@@ -513,6 +527,9 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
         <span class="badge ok">🔒 Chạy 100% trên trình duyệt — không gửi dữ liệu ra mạng</span>
       </div>
       <div class="card">
+        <div id="sandbox-source-banner" class="demo-banner">
+          🧪 Đang thử nghiệm với mẫu dữ liệu mô phỏng (Demo) — trang web KHÔNG tự đọc dữ liệu trên máy của bạn.
+        </div>
         <div class="controls">
           <button id="preset-unicode" class="btn sm" type="button">Mẫu 1: Unicode Tag Smuggling</button>
           <button id="preset-injection" class="btn sm" type="button">Mẫu 2: Indirect Prompt Injection (VN/EN)</button>
@@ -550,24 +567,28 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
       <div class="section-head">
         <div>
           <h2>🔌 2. Kiểm Toán Cấu Hình MCP Nhanh (Client-Side)</h2>
-          <p class="section-sub">Kiểm tra nhanh <code>mcp_config.json</code> của Cursor, Claude Desktop, Windsurf, VS Code để phát hiện lộ token, lệnh shell và gói chưa ghim phiên bản.</p>
+          <p class="section-sub">Tự dán nội dung <code>mcp_config.json</code> (Cursor, Claude Desktop, Windsurf, VS Code) để tự kiểm tra lộ token, lệnh shell &amp; gói chưa ghim phiên bản — trang web không tự đọc file trên máy bạn.</p>
         </div>
         <span class="badge ok">🔒 Phân tích cục bộ trên trình duyệt</span>
       </div>
       <div class="card">
         <div class="controls">
-          <button id="btn-mcp-sample" class="btn sm" type="button">Nạp mẫu cấu hình MCP có lỗ hổng</button>
-          <button id="btn-mcp-safe" class="btn sm" type="button">Nạp mẫu cấu hình MCP an toàn</button>
+          <button id="btn-mcp-sample" class="btn sm" type="button">🧪 Thử mẫu lỗi minh họa (Demo)</button>
+          <button id="btn-mcp-safe" class="btn sm" type="button">✅ Thử mẫu an toàn (Demo)</button>
           <button id="btn-mcp-audit" class="btn primary sm" type="button">Quét cấu hình MCP</button>
+          <button id="btn-mcp-clear" class="btn sm" type="button">Xóa</button>
+        </div>
+        <div id="mcp-source-banner" class="demo-banner">
+          ℹ️ Trang web KHÔNG tự quét file trên máy bạn. Hãy dán <code>mcp_config.json</code> của bạn vào ô bên trái rồi bấm "Quét cấu hình MCP", hoặc bấm nút Demo bên trên để xem thử.
         </div>
         <div class="grid-2">
           <div>
-            <textarea id="mcp-input" rows="9" placeholder='Dán JSON dạng { "mcpServers": { ... } } vào đây...'></textarea>
+            <textarea id="mcp-input" rows="9" placeholder='Dán JSON dạng { "mcpServers": { ... } } của bạn vào đây (hoặc bấm nút Demo bên trên)...'></textarea>
           </div>
           <div>
             <div class="controls" style="margin:0;">
-              <span id="mcp-score-badge" class="badge info">Điểm an toàn: —</span>
-              <span id="mcp-summary-text" class="muted" style="font-size:0.83rem;">Chưa quét</span>
+              <span id="mcp-score-badge" class="badge info">Sẵn sàng kiểm toán</span>
+              <span id="mcp-summary-text" class="muted" style="font-size:0.83rem;">Chưa có dữ liệu đầu vào</span>
             </div>
             <div class="score-bar"><div id="mcp-score-fill" class="score-fill" style="width:0%;"></div></div>
             <div id="mcp-findings" class="finding-list"></div>
@@ -576,12 +597,12 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
       </div>
     </section>
 
-    <!-- BLOCK 3: LIVE CLOUDFLARE RADAR CVE & AI BOT THREAT INTEL -->
+    <!-- BLOCK 3: LIVE GLOBAL CVE THREAT INTEL (CISA KEV / EPSS / CLOUDFLARE RADAR) -->
     <section id="threat-radar" class="section">
       <div class="section-head">
         <div>
-          <h2>📡 3. Bảng Tin Mối Đe Dọa Trực Tiếp (Cloudflare Radar CVE &amp; AI Bots)</h2>
-          <p class="section-sub">Tổng hợp lỗ hổng <strong>CISA KEV / EPSS</strong> đang bị khai thác thực tế từ nguồn ký số hậu lượng tử <strong>PQC Hybrid v4</strong>.</p>
+          <h2>📡 3. Bảng Tin Lỗ Hổng Toàn Cầu Trực Tiếp (CISA KEV &amp; Cloudflare Radar)</h2>
+          <p class="section-sub">Cảnh báo lỗ hổng toàn cầu mới nhất đang bị khai thác thực tế trên Internet để doanh nghiệp chủ động vá lỗi — <strong>đây là bản tin toàn cầu, KHÔNG phải lỗ hổng quét từ máy của bạn</strong>.</p>
         </div>
         <div class="controls" style="margin:0;">
           <span id="ti-pqc-badge" class="badge info">Đang đồng bộ...</span>
@@ -598,23 +619,23 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
               <tr>
                 <th>CVE ID</th>
                 <th>Mức độ / KEV</th>
-                <th>CVSS</th>
-                <th>EPSS</th>
+                <th>Ngày KEV</th>
+                <th>EPSS / CVSS</th>
                 <th>Thành phần ảnh hưởng &amp; Mô tả</th>
               </tr>
             </thead>
             <tbody id="ti-cve-tbody">
-              <tr><td colspan="5" class="muted">Đang tải dữ liệu Cloudflare Radar CVE...</td></tr>
+              <tr><td colspan="5" class="muted">Đang tải danh mục CISA KEV / Cloudflare Radar mới nhất...</td></tr>
             </tbody>
           </table>
         </div>
         <div class="grid-2" style="margin-top:14px;">
           <div>
-            <div class="muted" style="font-size:0.82rem;margin-bottom:6px;">Phân bổ phòng thủ Layer 7 (Cloudflare Radar):</div>
+            <div id="ti-l7-label" class="muted" style="font-size:0.82rem;margin-bottom:6px;">Phân bổ phòng thủ Layer 7 (Cloudflare Radar):</div>
             <div id="ti-l7-tags" class="tag-list" style="margin-top:0;"></div>
           </div>
           <div>
-            <div class="muted" style="font-size:0.82rem;margin-bottom:6px;">Top AI Crawlers / Bots ghi nhận:</div>
+            <div id="ti-bot-label" class="muted" style="font-size:0.82rem;margin-bottom:6px;">Top AI Crawlers / Bots ghi nhận:</div>
             <div id="ti-bot-tags" class="tag-list" style="margin-top:0;"></div>
           </div>
         </div>
@@ -943,14 +964,24 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
         }
       }
 
-      document.getElementById("preset-unicode").addEventListener("click", function () { sbInput.value = SANDBOX_PRESETS.unicode; executeSandbox(); });
-      document.getElementById("preset-injection").addEventListener("click", function () { sbInput.value = SANDBOX_PRESETS.injection; executeSandbox(); });
-      document.getElementById("preset-dlp").addEventListener("click", function () { sbInput.value = SANDBOX_PRESETS.dlp; executeSandbox(); });
-      document.getElementById("preset-mcp").addEventListener("click", function () { sbInput.value = SANDBOX_PRESETS.mcp; executeSandbox(); });
-      document.getElementById("preset-clean").addEventListener("click", function () { sbInput.value = SANDBOX_PRESETS.clean; executeSandbox(); });
+      const sbBanner = document.getElementById("sandbox-source-banner");
+      function setSandboxBanner(isDemo, label) {
+        sbBanner.className = "demo-banner";
+        sbBanner.textContent = isDemo
+          ? "🧪 Đang thử nghiệm với " + label + " (Demo) — trang web KHÔNG tự đọc dữ liệu từ máy của bạn."
+          : "✏️ Đang quét nội dung do bạn nhập (chạy 100% cục bộ trên trình duyệt, không gửi ra mạng).";
+      }
+
+      document.getElementById("preset-unicode").addEventListener("click", function () { sbInput.value = SANDBOX_PRESETS.unicode; setSandboxBanner(true, "Mẫu 1: Unicode Tag Smuggling"); executeSandbox(); });
+      document.getElementById("preset-injection").addEventListener("click", function () { sbInput.value = SANDBOX_PRESETS.injection; setSandboxBanner(true, "Mẫu 2: Indirect Prompt Injection"); executeSandbox(); });
+      document.getElementById("preset-dlp").addEventListener("click", function () { sbInput.value = SANDBOX_PRESETS.dlp; setSandboxBanner(true, "Mẫu 3: DLP & API Key giả lập"); executeSandbox(); });
+      document.getElementById("preset-mcp").addEventListener("click", function () { sbInput.value = SANDBOX_PRESETS.mcp; setSandboxBanner(true, "Mẫu 4: MCP SSRF giả lập"); executeSandbox(); });
+      document.getElementById("preset-clean").addEventListener("click", function () { sbInput.value = SANDBOX_PRESETS.clean; setSandboxBanner(true, "Mẫu 5: Hợp đồng VN sạch"); executeSandbox(); });
+      sbInput.addEventListener("input", function () { setSandboxBanner(false, ""); });
       document.getElementById("btn-run-sandbox").addEventListener("click", executeSandbox);
       sbMode.addEventListener("change", executeSandbox);
       sbInput.value = SANDBOX_PRESETS.unicode;
+      setSandboxBanner(true, "Mẫu 1: Unicode Tag Smuggling");
       executeSandbox();
 
       // --- 2. Client-Side MCP Config Auditor ---
@@ -990,12 +1021,45 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
       const mcpSummaryText = document.getElementById("mcp-summary-text");
       const mcpScoreFill = document.getElementById("mcp-score-fill");
       const mcpFindingsEl = document.getElementById("mcp-findings");
+      const mcpBanner = document.getElementById("mcp-source-banner");
+      let mcpInputKind = "empty";
+
+      function resetMcpView() {
+        mcpInput.value = "";
+        mcpInputKind = "empty";
+        mcpBanner.className = "demo-banner";
+        mcpBanner.textContent =
+          "ℹ️ Trang web KHÔNG tự quét file trên máy bạn. Hãy dán mcp_config.json của bạn vào ô bên trái rồi bấm \\"Quét cấu hình MCP\\", hoặc bấm nút Demo bên trên để xem thử.";
+        mcpScoreBadge.className = "badge info";
+        mcpScoreBadge.textContent = "Sẵn sàng kiểm toán";
+        mcpSummaryText.textContent = "Chưa có dữ liệu đầu vào";
+        mcpScoreFill.style.width = "0%";
+        mcpFindingsEl.textContent = "";
+      }
 
       function runMcpAudit() {
         mcpFindingsEl.textContent = "";
+        const raw = (mcpInput.value || "").trim();
+        if (!raw) {
+          resetMcpView();
+          return;
+        }
+        if (mcpInputKind === "demo_vuln") {
+          mcpBanner.className = "demo-banner warn";
+          mcpBanner.textContent =
+            "⚠️ ĐANG QUÉT MẪU LỖI MINH HỌA (DEMO) — Kết quả bên dưới là của dữ liệu mẫu giả lập, KHÔNG phải lỗ hổng trên máy của bạn.";
+        } else if (mcpInputKind === "demo_safe") {
+          mcpBanner.className = "demo-banner";
+          mcpBanner.textContent =
+            "🧪 Đang hiển thị kết quả của MẪU AN TOÀN MINH HỌA (Demo) — hãy dán cấu hình thật của bạn nếu muốn tự kiểm toán.";
+        } else {
+          mcpBanner.className = "demo-banner";
+          mcpBanner.textContent =
+            "🔒 Đang kiểm toán cấu hình MCP bạn vừa dán (chạy 100% cục bộ trong trình duyệt, không gửi dữ liệu ra mạng).";
+        }
         let parsed;
         try {
-          parsed = JSON.parse(mcpInput.value);
+          parsed = JSON.parse(raw);
         } catch (err) {
           mcpScoreBadge.className = "badge crit";
           mcpScoreBadge.textContent = "JSON không hợp lệ";
@@ -1085,17 +1149,28 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
         }
       }
 
-      document.getElementById("btn-mcp-sample").addEventListener("click", function () { mcpInput.value = MCP_VULN_SAMPLE; runMcpAudit(); });
-      document.getElementById("btn-mcp-safe").addEventListener("click", function () { mcpInput.value = MCP_SAFE_SAMPLE; runMcpAudit(); });
+      document.getElementById("btn-mcp-sample").addEventListener("click", function () {
+        mcpInputKind = "demo_vuln";
+        mcpInput.value = MCP_VULN_SAMPLE;
+        runMcpAudit();
+      });
+      document.getElementById("btn-mcp-safe").addEventListener("click", function () {
+        mcpInputKind = "demo_safe";
+        mcpInput.value = MCP_SAFE_SAMPLE;
+        runMcpAudit();
+      });
+      document.getElementById("btn-mcp-clear").addEventListener("click", resetMcpView);
+      mcpInput.addEventListener("input", function () { mcpInputKind = "user"; });
       document.getElementById("btn-mcp-audit").addEventListener("click", runMcpAudit);
-      mcpInput.value = MCP_VULN_SAMPLE;
-      runMcpAudit();
+      resetMcpView();
 
-      // --- 3. Live Cloudflare Radar Threat Intel Feed (via same-origin /_evonet_sec/public/threat-intel) ---
+      // --- 3. Live Global Threat Intel Feed (via same-origin /_evonet_sec/public/threat-intel) ---
       const tiBadge = document.getElementById("ti-pqc-badge");
       const tiMeta = document.getElementById("ti-meta");
       const tiTbody = document.getElementById("ti-cve-tbody");
+      const tiL7Label = document.getElementById("ti-l7-label");
       const tiL7Tags = document.getElementById("ti-l7-tags");
+      const tiBotLabel = document.getElementById("ti-bot-label");
       const tiBotTags = document.getElementById("ti-bot-tags");
 
       async function loadThreatIntel(forceRefresh) {
@@ -1105,13 +1180,31 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
           const url = "/_evonet_sec/public/threat-intel" + (forceRefresh ? "?refresh=1" : "");
           const res = await fetch(url, { method: "GET" });
           const data = await res.json();
-          tiBadge.className = data.pqc_signed ? "badge ok" : "badge info";
-          tiBadge.textContent = data.pqc_signed
-            ? "🔐 PQC Hybrid v4 Signed (" + (data.algorithms || []).join(" + ") + ")"
-            : "📡 Edge Radar Feed (" + (data.source_mode || "baseline") + ")";
+          if (data.pqc_signed) {
+            tiBadge.className = "badge ok";
+            tiBadge.textContent = "🔐 PQC Hybrid v4 Signed (" + (data.algorithms || []).join(" + ") + ")";
+          } else if (data.source_mode === "cloudflare_radar_live") {
+            tiBadge.className = "badge ok";
+            tiBadge.textContent = "⚡ Cloudflare Radar Live";
+          } else if (data.source_mode === "cisa_kev_live") {
+            tiBadge.className = "badge ok";
+            tiBadge.textContent =
+              "🌐 CISA KEV + FIRST EPSS Live" +
+              (data.catalog_version ? " (Catalog " + data.catalog_version + ")" : "");
+          } else {
+            tiBadge.className = "badge warn";
+            tiBadge.textContent = "📡 Edge Baseline Fallback";
+          }
+          const srcLabel =
+            data.source_mode === "cisa_kev_live"
+              ? "CISA KEV + FIRST EPSS (Trực tiếp)"
+              : data.source_mode === "cloudflare_radar_live"
+                ? "Cloudflare Radar API (Trực tiếp)"
+                : String(data.source_mode || "baseline");
           tiMeta.textContent =
-            "Nguồn: " + (data.source_mode || "baseline") +
-            " · KEV: " + (data.kev_count || 0) +
+            "Nguồn: " + srcLabel +
+            " · Tổng KEV: " + (data.kev_count || 0) +
+            (data.catalog_version ? " · Phiên bản: " + data.catalog_version : "") +
             (data.snapshot_id ? " · Snapshot: " + data.snapshot_id : "") +
             " · Cập nhật: " + (data.generated_at_utc || "");
 
@@ -1128,22 +1221,31 @@ export function renderSecurityEdgeHubResponse(opts: SecurityHubRenderOptions): R
               const sevTd = el("td");
               sevTd.appendChild(el("span", c.kev ? "badge crit" : "badge warn", c.kev ? "CISA KEV" : "HIGH"));
               tr.appendChild(sevTd);
-              tr.appendChild(el("td", "mono", c.cvss !== null ? String(c.cvss) : "—"));
-              tr.appendChild(el("td", "mono", c.epss !== null ? (c.epss * 100).toFixed(1) + "%" : "—"));
+              tr.appendChild(el("td", "mono", c.date_added ? String(c.date_added) : "—"));
+              const scoreParts = [];
+              if (c.epss !== null && c.epss !== undefined) scoreParts.push("EPSS " + (c.epss * 100).toFixed(1) + "%");
+              if (c.cvss !== null && c.cvss !== undefined) scoreParts.push("CVSS " + String(c.cvss));
+              tr.appendChild(el("td", "mono", scoreParts.length > 0 ? scoreParts.join(" · ") : "—"));
               const descTd = el("td");
               descTd.appendChild(el("div", "", c.description || ""));
               if (Array.isArray(c.affected_products) && c.affected_products.length > 0) {
-                descTd.appendChild(el("div", "mono muted", "Ảnh hưởng: " + c.affected_products.join(", ")));
+                descTd.appendChild(el("div", "mono muted", "Sản phẩm toàn cầu: " + c.affected_products.join(", ")));
               }
               tr.appendChild(descTd);
               tiTbody.appendChild(tr);
             }
           }
 
+          tiL7Label.textContent = data.l7_is_live
+            ? "Phân bổ phòng thủ Layer 7 (Trực tiếp Cloudflare Radar):"
+            : "Phân bổ phòng thủ Layer 7 (Tham chiếu Cloudflare Radar):";
           tiL7Tags.textContent = "";
           for (const [k, v] of Object.entries(data.l7_shares || {})) {
             tiL7Tags.appendChild(el("span", "tag", k + ": " + v + "%"));
           }
+          tiBotLabel.textContent = data.ai_bots_is_live
+            ? "Top AI Crawlers / Bots (Trực tiếp Cloudflare Radar):"
+            : "Top AI Crawlers / Bots (Tham chiếu Cloudflare Radar):";
           tiBotTags.textContent = "";
           for (const [k, v] of Object.entries(data.ai_bot_top_agents || {})) {
             tiBotTags.appendChild(el("span", "tag", k + ": " + v + "%"));

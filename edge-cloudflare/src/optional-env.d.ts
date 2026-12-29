@@ -8,6 +8,7 @@ interface Env {
   TURNSTILE_SECRET?: string;
   TURNSTILE_HOSTNAMES?: string;
   ACTOR_HASH_SALT?: string;
+  CLOUDFLARE_RADAR_API_TOKEN?: string;
 }
 
 declare namespace Cloudflare {
@@ -19,5 +20,6 @@ declare namespace Cloudflare {
     TURNSTILE_SECRET?: string;
     TURNSTILE_HOSTNAMES?: string;
     ACTOR_HASH_SALT?: string;
+    CLOUDFLARE_RADAR_API_TOKEN?: string;
   }
 }

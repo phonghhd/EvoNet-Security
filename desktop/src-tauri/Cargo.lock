@@ -3829,7 +3829,6 @@ dependencies = [
  "ed25519-dalek",
  "fips204",
  "hex",
- "hmac",
  "regex",
  "reqwest 0.12.28",
  "serde",

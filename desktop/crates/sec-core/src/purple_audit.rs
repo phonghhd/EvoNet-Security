@@ -209,6 +209,8 @@ impl EphemeralUpstream {
                             );
                             let _ = stream.write_all(resp_head.as_bytes()).await;
                             let _ = stream.write_all(&bytes).await;
+                            let _ = stream.flush().await;
+                            let _ = stream.shutdown().await;
                         });
                     }
                 }
@@ -263,7 +265,9 @@ pub async fn run_purple_audit(
 
     let upstream_hits = ephemeral_upstream.as_ref().map(|u| Arc::clone(&u.hits));
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(15))
+        .http1_only()
+        .pool_max_idle_per_host(0)
         .no_proxy()
         .build()
         .map_err(|e| SecError::Network(format!("Failed to build audit client: {}", e)))?;

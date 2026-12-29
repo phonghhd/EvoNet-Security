@@ -492,6 +492,9 @@ describe("EvoNet-Security Standalone Cloudflare Edge Reverse Proxy (Real SQLite 
     expect(homeHtml).toContain('id="threat-radar"');
     expect(homeHtml).toContain('id="downloads"');
     expect(homeHtml).toContain('id="pricing"');
+    expect(homeHtml).toContain("Sẵn sàng kiểm toán");
+    expect(homeHtml).toContain("KHÔNG tự quét file trên máy bạn");
+    expect(homeHtml).toContain("KHÔNG phải lỗ hổng quét từ máy của bạn");
     expect(homeHtml).toContain("/_evonet_sec/public/threat-intel");
     expect(homeHtml).toContain("/_evonet_sec/public/releases");
     expect(homeHtml).toContain("/_evonet_sec/health");
@@ -594,6 +597,112 @@ describe("EvoNet-Security Standalone Cloudflare Edge Reverse Proxy (Real SQLite 
     // Cached second call does not re-fetch upstream
     await fetchPublicThreatIntelSummary("https://portal.test/latest.json", mockPortalFetch, false);
     expect(mockPortalFetch).toHaveBeenCalledTimes(1);
+
+    // Direct Cloudflare Radar API v4 live feed when Portal is 404 & CLOUDFLARE_RADAR_API_TOKEN is set
+    const mockRadarFetch: typeof fetch = vi.fn(async (input) => {
+      const u = String(input);
+      if (u.includes("portal.test")) return new Response("not found", { status: 404 });
+      if (u.includes("/radar/cves")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            result: {
+              cves: [
+                {
+                  id: "CVE-2026-99901",
+                  description: "AI Gateway critical RCE",
+                  cvss: { score: 9.8 },
+                  epss: { score: 0.91 },
+                  kev: { inKev: true, dateAdded: "2026-12-26" },
+                  affected: [{ product: "gateway-runtime" }],
+                },
+              ],
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (u.includes("/attacks/layer7")) {
+        return new Response(
+          JSON.stringify({ success: true, result: { summary_0: { WAF: "62.4", DDoS: "37.6" } } }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (u.includes("/ai/bots")) {
+        return new Response(
+          JSON.stringify({ success: true, result: { summary_0: { GPTBot: "44.1", ClaudeBot: "28.9" } } }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    });
+    const radarTi = await fetchPublicThreatIntelSummary(
+      "https://portal.test/latest.json",
+      mockRadarFetch,
+      true,
+      "cf-radar-unit-test-token"
+    );
+    expect(radarTi.ok).toBe(true);
+    expect(radarTi.source_mode).toBe("cloudflare_radar_live");
+    expect(radarTi.radar_cves[0].cve_id).toBe("CVE-2026-99901");
+    expect(radarTi.radar_cves[0].date_added).toBe("2026-12-26");
+    expect(radarTi.l7_is_live).toBe(true);
+    expect(radarTi.l7_shares.WAF).toBe(62.4);
+    expect(radarTi.ai_bots_is_live).toBe(true);
+    expect(radarTi.ai_bot_top_agents.GPTBot).toBe(44.1);
+
+    // Official CISA KEV live catalog + FIRST.org EPSS fallback when Portal 404 & no Radar token
+    const mockCisaFetch: typeof fetch = vi.fn(async (input) => {
+      const u = String(input);
+      if (u.includes("portal.test")) return new Response("not found", { status: 404 });
+      if (u.includes("known_exploited_vulnerabilities.json")) {
+        return new Response(
+          JSON.stringify({
+            catalogVersion: "2026.12.23",
+            dateReleased: "2026-12-23T17:48:01Z",
+            vulnerabilities: [
+              {
+                cveID: "CVE-2023-44487",
+                vendorProject: "IETF",
+                product: "HTTP/2",
+                dateAdded: "2023-10-10",
+                shortDescription: "Older HTTP/2 KEV",
+                cwes: ["CWE-400"],
+              },
+              {
+                cveID: "CVE-2026-156442",
+                vendorProject: "Quantum",
+                product: "CatDV",
+                dateAdded: "2026-12-23",
+                shortDescription: "Newest 2026 CISA KEV SQL injection",
+                cwes: ["CWE-89"],
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (u.includes("api.first.org/data/v1/epss")) {
+        return new Response(
+          JSON.stringify({
+            status: "OK",
+            data: [{ cve: "CVE-2026-156442", epss: "0.7842" }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    });
+    const cisaTi = await fetchPublicThreatIntelSummary("https://portal.test/latest.json", mockCisaFetch, true);
+    expect(cisaTi.ok).toBe(true);
+    expect(cisaTi.source_mode).toBe("cisa_kev_live");
+    expect(cisaTi.catalog_version).toBe("2026.12.23");
+    expect(cisaTi.kev_count).toBe(2);
+    // Must sort newest dateAdded (2026-12-23) FIRST!
+    expect(cisaTi.radar_cves[0].cve_id).toBe("CVE-2026-156442");
+    expect(cisaTi.radar_cves[0].date_added).toBe("2026-12-23");
+    expect(cisaTi.radar_cves[0].epss).toBe(0.7842);
+    expect(cisaTi.l7_is_live).toBe(false);
 
     // Fallback on upstream error stays 200 ok with safe baseline CVEs
     const failingFetch: typeof fetch = vi.fn(async () => new Response("error", { status: 503 }));

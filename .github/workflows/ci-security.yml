@@ -10,6 +10,7 @@ name: EvoNet-Security CI — Shield, Edge Worker, Purple-Team, SBOM & Hardened C
 #   - TURNSTILE_SECRET          (Optional Cloudflare Turnstile secret key for fail-closed anti-bot siteverify)
 #   - TURNSTILE_HOSTNAMES       (Required when TURNSTILE_SECRET is set; comma-separated production hostnames)
 #   - AGENT_DEFENSE_TARPIT_MS   (Optional bounded tarpit delay in ms for trapped scanners/agents)
+#   - CLOUDFLARE_RADAR_API_TOKEN (Optional Cloudflare Radar API Read token for live Radar CVE/L7/AI-Bot feed)
 #
 # Optional Repository Variables (Settings -> Secrets and variables -> Actions -> Variables):
 #   - EDGE_CUSTOM_DOMAIN        (Optional custom domain bound via --domain, e.g. shield.evonetai.cloud)
@@ -263,6 +264,7 @@ jobs:
           TURNSTILE_SECRET: ${{ secrets.TURNSTILE_SECRET }}
           TURNSTILE_HOSTNAMES: ${{ secrets.TURNSTILE_HOSTNAMES }}
           AGENT_DEFENSE_TARPIT_MS: ${{ secrets.AGENT_DEFENSE_TARPIT_MS }}
+          CLOUDFLARE_RADAR_API_TOKEN: ${{ secrets.CLOUDFLARE_RADAR_API_TOKEN }}
           EDGE_CUSTOM_DOMAIN: ${{ vars.EDGE_CUSTOM_DOMAIN }}
         run: |
           if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
@@ -307,6 +309,7 @@ jobs:
               "TURNSTILE_SECRET",
               "TURNSTILE_HOSTNAMES",
               "AGENT_DEFENSE_TARPIT_MS",
+              "CLOUDFLARE_RADAR_API_TOKEN",
             ];
             const out = {};
             for (const k of keys) {

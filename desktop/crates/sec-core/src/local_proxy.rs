@@ -784,6 +784,25 @@ enum ReadRequestOutcome {
     Eof,
 }
 
+const MAX_DRAIN_ON_413_BYTES: usize = 256 * 1024;
+
+async fn drain_excess_body<R: tokio::io::AsyncRead + Unpin>(reader: &mut R, max_bytes: usize) {
+    let mut remaining = max_bytes.min(MAX_DRAIN_ON_413_BYTES);
+    let mut sink = [0u8; 8192];
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(250);
+    while remaining > 0 {
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            break;
+        }
+        let to_read = remaining.min(sink.len());
+        match tokio::time::timeout(deadline - now, reader.read(&mut sink[..to_read])).await {
+            Ok(Ok(0)) | Ok(Err(_)) | Err(_) => break,
+            Ok(Ok(n)) => remaining = remaining.saturating_sub(n),
+        }
+    }
+}
+
 async fn read_http_request(
     stream: &mut TcpStream,
     max_body_bytes: usize,
@@ -871,6 +890,7 @@ async fn read_http_request(
                 break;
             }
             if body.len().saturating_add(chunk_size) > max_body_bytes {
+                drain_excess_body(&mut reader, chunk_size).await;
                 return Ok(ReadRequestOutcome::PayloadTooLarge {
                     path: target,
                     headers,
@@ -886,6 +906,9 @@ async fn read_http_request(
         }
     } else if let Some(len) = content_length {
         if len > max_body_bytes {
+            // Drain bounded excess bytes in O(1) stack memory before replying 413 so
+            // Windows Winsock does not emit TCP RST (WSAECONNRESET) on unread recv bytes.
+            drain_excess_body(&mut reader, len).await;
             return Ok(ReadRequestOutcome::PayloadTooLarge {
                 path: target,
                 headers,
@@ -947,7 +970,9 @@ async fn write_http_response(
     head.push_str("\r\n");
     stream.write_all(head.as_bytes()).await?;
     stream.write_all(body).await?;
-    stream.flush().await
+    stream.flush().await?;
+    let _ = stream.shutdown().await;
+    Ok(())
 }
 
 async fn write_json_response(
@@ -1583,6 +1608,8 @@ impl LocalFirewallProxy {
 
         let http_client = reqwest::Client::builder()
             .timeout(Duration::from_secs(30))
+            .http1_only()
+            .pool_max_idle_per_host(0)
             .no_proxy()
             .build()
             .map_err(|e| SecError::Network(format!("Failed to build upstream client: {}", e)))?;
@@ -1729,7 +1756,12 @@ mod tests {
             .await
             .expect("proxy starts on loopback");
 
-        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let client = reqwest::Client::builder()
+            .http1_only()
+            .pool_max_idle_per_host(0)
+            .no_proxy()
+            .build()
+            .unwrap();
 
         // 1. Health endpoint
         let h_resp = client

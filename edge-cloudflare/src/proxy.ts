@@ -236,7 +236,8 @@ async function handleControlPlane(
     const summary = await fetchPublicThreatIntelSummary(
       DEFAULT_PORTAL_THREAT_INTEL_URL,
       fetch,
-      refresh
+      refresh,
+      env.CLOUDFLARE_RADAR_API_TOKEN
     );
     return jsonResponse(summary as unknown as Record<string, unknown>, 200);
   }
